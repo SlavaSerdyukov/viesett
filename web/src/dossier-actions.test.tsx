@@ -29,6 +29,7 @@ beforeEach(() => {
     development_session: false,
     browser_sessions: true,
     demo: true,
+    listing_links: false,
     max_upload_bytes: 1024,
   });
   vi.spyOn(api, "restore").mockResolvedValue({

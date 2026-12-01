@@ -13,7 +13,8 @@ from viesett.db.models import EvidenceItem, ObjectDeletionTask, utcnow
 from viesett.document_intelligence.association import associate
 from viesett.document_intelligence.classification import CLASSIFIER_VERSION, classify
 from viesett.document_intelligence.extractors import VERSIONS, extract_fields
-from viesett.document_intelligence.pdf import ExtractionFailure, PdfLimits, extract_isolated
+from viesett.document_intelligence.ocr import read_document
+from viesett.document_intelligence.pdf import ExtractionFailure
 from viesett.domain.intelligence import (
     AnalysisKind,
     AnalysisOut,
@@ -67,6 +68,13 @@ async def analysis_report(
     )
 
 
+def analysis_outdated(run: DocumentAnalysis) -> bool:
+    return (
+        run.parser_version != VERSIONS[run.effective_classification]
+        or run.automated_classification.get("classifier_version") != CLASSIFIER_VERSION
+    )
+
+
 async def analyze_document(
     db: AsyncSession,
     user: UUID,
@@ -96,8 +104,7 @@ async def analyze_document(
         and latest.status == ExtractionStatus.READY
         and latest.source_sha256 == document.sha256
         and latest.manual_classification == manual
-        and latest.parser_version == VERSIONS[latest.effective_classification]
-        and latest.automated_classification.get("classifier_version") == CLASSIFIER_VERSION
+        and not analysis_outdated(latest)
     ):
         await refresh_due_diligence(db, user, workspace_id, request.evaluation_date)
         await refresh_if_present(db, user, workspace_id, request.evaluation_date)
@@ -144,16 +151,7 @@ async def analyze_document(
             or hashlib.sha256(content).hexdigest() != document.sha256
         ):
             raise ExtractionFailure("source_integrity_failure")
-        pages = await extract_isolated(
-            content,
-            PdfLimits(
-                config.max_upload_bytes,
-                config.pdf_max_pages,
-                config.pdf_max_characters,
-                config.pdf_max_stream_bytes,
-                config.pdf_timeout_seconds,
-            ),
-        )
+        pages = await read_document(content, config)
         prediction = classify(pages)
         kind = manual if manual is not None else prediction.predicted_kind
         if kind in CO_KINDS:
@@ -179,6 +177,7 @@ async def analyze_document(
                     "parser_version": pages.parser_version,
                     "page_count": len(pages.pages),
                     "fields": [f.model_dump(mode="json") for f in fields],
+                    **({"ocr": pages.ocr.model_dump(mode="json")} if pages.ocr else {}),
                 },
                 ensure_ascii=False,
             ).encode()
@@ -190,7 +189,7 @@ async def analyze_document(
                 document_id=document_id,
                 workspace_id=workspace_id,
                 analysis_id=run.id,
-                parser_name="pypdf",
+                parser_name="pypdf+ocr" if pages.ocr else "pypdf",
                 parser_version=pages.parser_version,
                 page_count=len(pages.pages),
                 content_hash=hashlib.sha256(artifact).hexdigest(),
@@ -216,6 +215,7 @@ async def analyze_document(
         await db.flush()
         ids = []
         for field in fields:
+            ocr = pages.ocr if pages.ocr and field.page in pages.ocr.pages else None
             old = next(
                 (
                     e
@@ -240,6 +240,8 @@ async def analyze_document(
                         start_offset=field.start,
                         end_offset=field.end,
                         parser_version=field.parser_version,
+                        ocr_engine=ocr.engine if ocr else None,
+                        ocr_engine_version=ocr.version if ocr else None,
                         effective_date=field.effective_date,
                         currency=field.currency,
                         context=field.context,
@@ -264,7 +266,7 @@ async def analyze_document(
         )
         run.status = (
             ExtractionStatus.OCR_REQUIRED
-            if failure.code == "ocr_required"
+            if failure.code.startswith("ocr_")
             else ExtractionStatus.FAILED
         )
         run.failure_code = failure.code

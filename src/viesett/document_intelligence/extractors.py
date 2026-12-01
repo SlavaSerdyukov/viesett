@@ -3,6 +3,13 @@
 import re
 from datetime import datetime
 
+from viesett.document_intelligence.layouts import (
+    asbestos_cover,
+    electrical_layout,
+    is_waterinfo_report,
+    report_fields,
+    report_source,
+)
 from viesett.document_intelligence.pdf import ExtractionFailure
 from viesett.domain.coownership import CO_KINDS
 from viesett.domain.intelligence import AnalysisKind, AsbestosVariant, ExtractedField, PageText
@@ -10,9 +17,10 @@ from viesett.domain.types import EpcLabel
 
 VERSIONS = {
     AnalysisKind.EPC: "epc:1.0.0",
-    AnalysisKind.ASBESTOS_CERTIFICATE: "asbestos:1.0.0",
-    AnalysisKind.ELECTRICAL_INSPECTION: "electrical:1.0.0",
+    AnalysisKind.ASBESTOS_CERTIFICATE: "asbestos:2.0.0",
+    AnalysisKind.ELECTRICAL_INSPECTION: "electrical:2.0.0",
     AnalysisKind.SOIL_CERTIFICATE: "soil:1.0.0",
+    AnalysisKind.FLOOD_REPORT: "waterinfo-report:1.0.0",
     AnalysisKind.UNKNOWN: "unknown:1.0.0",
 }
 
@@ -37,11 +45,14 @@ def extract_fields(pages: PageText, kind: AnalysisKind) -> list[ExtractedField]:
         return extract_co(pages, kind)[0]
     if kind == AnalysisKind.UNKNOWN:
         return []
+    if kind == AnalysisKind.FLOOD_REPORT and not is_waterinfo_report(pages):
+        return []
     prefix = {
         AnalysisKind.EPC: "epc",
         AnalysisKind.ASBESTOS_CERTIFICATE: "asbestos",
         AnalysisKind.ELECTRICAL_INSPECTION: "electrical",
         AnalysisKind.SOIL_CERTIFICATE: "soil",
+        AnalysisKind.FLOOD_REPORT: "flood",
     }[kind]
     fields: list[ExtractedField] = []
 
@@ -79,11 +90,16 @@ def extract_fields(pages: PageText, kind: AnalysisKind) -> list[ExtractedField]:
     if kind == AnalysisKind.ELECTRICAL_INSPECTION:
         labels.update(
             {
-                "inspection_body": r"(?:controleorganisme|keuringsorganisme)",
+                "inspection_body": (
+                    r"(?:controleorganisme|keuringsorganisme|organisme agréé|organisme de contrôle)"
+                ),
                 "inspection_type": (
                     "(?:type (?:controle|keuring)|aard van (?:het onderzoek|de keuring))"
                 ),
             }
+        )
+        labels["certificate_id"] = (
+            r"(?:certificaatnummer|attestnummer|unieke code|verslagnummer|n° de rapport)"
         )
     if kind == AnalysisKind.SOIL_CERTIFICATE:
         labels.update(
@@ -108,7 +124,14 @@ def extract_fields(pages: PageText, kind: AnalysisKind) -> list[ExtractedField]:
         )
     if kind == AnalysisKind.SOIL_CERTIFICATE:
         date_labels["issue_date"] = r"(?:datum(?: bodemattest)?|afgeleverd op|uitgiftedatum)"
+    if kind == AnalysisKind.ASBESTOS_CERTIFICATE:
+        date_labels["issue_date"] = r"(?:" + date_labels["issue_date"] + r"|uitgegeven op)"
+    if kind == AnalysisKind.FLOOD_REPORT:
+        report_source(pages, add)
     for page in pages.pages:
+        if kind == AnalysisKind.FLOOD_REPORT:
+            report_fields(page, add, parse_date)
+            continue
         text = page.text
         for key, label in labels.items():
             for m in re.finditer(r"(?im)^\s*" + label + r"\s*:\s*([^\n]{1,300})$", text):
@@ -160,6 +183,7 @@ def extract_fields(pages: PageText, kind: AnalysisKind) -> list[ExtractedField]:
                     "boolean",
                 )
         elif kind == AnalysisKind.ASBESTOS_CERTIFICATE:
+            asbestos_cover(page, add)
             for m in re.finditer(
                 (
                     "(?im)^\\s*(?:eindconclusie|conclusie|asbestveiligheid)\\s*:?\\s"
@@ -206,6 +230,7 @@ def extract_fields(pages: PageText, kind: AnalysisKind) -> list[ExtractedField]:
             ):
                 add("action", m.group(0).strip(), page.number, m.start(), m.end())
         elif kind == AnalysisKind.ELECTRICAL_INSPECTION:
+            electrical_layout(page, add, parse_date)
             for m in re.finditer(
                 (
                     "(?im)^\\s*(?:besluit|conclusie|resultaat)\\s*:\\s*(niet[- "

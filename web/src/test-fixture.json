@@ -305,7 +305,9 @@
         "CAPITAL_CALL",
         "RESERVE_FUND_STATEMENT",
         "OTHER_CO_OWNERSHIP_DOCUMENT"
-      ]
+      ],
+      "extraction_quality": null,
+      "missing_fields": []
     },
     {
       "id": "23ea9085-ee61-4550-83dc-878916bc2118",
@@ -336,7 +338,9 @@
         "CAPITAL_CALL",
         "RESERVE_FUND_STATEMENT",
         "OTHER_CO_OWNERSHIP_DOCUMENT"
-      ]
+      ],
+      "extraction_quality": null,
+      "missing_fields": []
     },
     {
       "id": "126a4705-b2ec-4284-b95f-e7f700f39c99",
@@ -367,7 +371,9 @@
         "CAPITAL_CALL",
         "RESERVE_FUND_STATEMENT",
         "OTHER_CO_OWNERSHIP_DOCUMENT"
-      ]
+      ],
+      "extraction_quality": null,
+      "missing_fields": []
     },
     {
       "id": "708c7510-12e2-47ad-bbe5-3abde3998bc6",
@@ -398,7 +404,9 @@
         "CAPITAL_CALL",
         "RESERVE_FUND_STATEMENT",
         "OTHER_CO_OWNERSHIP_DOCUMENT"
-      ]
+      ],
+      "extraction_quality": null,
+      "missing_fields": []
     },
     {
       "id": "1d15c85a-b974-4764-9a93-2f10997b928d",
@@ -429,7 +437,9 @@
         "CAPITAL_CALL",
         "RESERVE_FUND_STATEMENT",
         "OTHER_CO_OWNERSHIP_DOCUMENT"
-      ]
+      ],
+      "extraction_quality": null,
+      "missing_fields": []
     }
   ],
   "findings": [

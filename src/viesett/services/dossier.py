@@ -11,8 +11,9 @@ from viesett.db.models import EvidenceItem, PropertyDocument
 from viesett.db.product_models import DemoWorkspace
 from viesett.db.property_models import PropertyResolution, PublicEnrichmentRun
 from viesett.document_intelligence.association import associate
+from viesett.document_intelligence.quality import assess_quality
 from viesett.domain.coownership import CoSnapshot
-from viesett.domain.intelligence import ExtractedField, Requirement
+from viesett.domain.intelligence import AnalysisKind, AssociationStatus, ExtractedField, Requirement
 from viesett.domain.product import (
     CitationResponse,
     CompletenessResponse,
@@ -27,6 +28,7 @@ from viesett.domain.product import (
 from viesett.domain.schemas import WorkspaceOut
 from viesett.domain.types import DocumentStatus
 from viesett.services.coownership import refresh_if_present
+from viesett.services.document_analysis import analysis_outdated
 from viesett.services.due_diligence import refresh_due_diligence
 from viesett.services.evidence import list_findings
 from viesett.services.ownership import owned_workspace
@@ -323,6 +325,23 @@ async def dossier(db: AsyncSession, user: UUID, workspace_id: UUID) -> DossierSn
                 "document.soil.attestation_date",
             }
         ]
+        quality, missing = (
+            assess_quality(
+                r.effective_classification,
+                r.status,
+                {str(f.get("key")) for f in r.fields},
+                AssociationStatus(assoc),
+                str(r.co_metadata.get("parse_status")) if r.co_metadata else None,
+            )
+            if r and d.status == "READY"
+            else (None, [])
+        )
+        summary = [fact_label(str(f["key"])) + ": " + str(f["value"]) for f in safe_fields]
+        if r and r.effective_classification == AnalysisKind.FLOOD_REPORT:
+            for field in r.fields:
+                if field.get("key") in {"document.flood.p_score", "document.flood.g_score"}:
+                    name = "P-score" if field["key"] == "document.flood.p_score" else "G-score"
+                    summary.append(f"{name} (PDF): {field['value']}")
         summaries.append(
             DocumentSummaryResponse(
                 id=d.id,
@@ -331,11 +350,20 @@ async def dossier(db: AsyncSession, user: UUID, workspace_id: UUID) -> DossierSn
                 kind=r.effective_classification.value if r else d.document_kind.value,
                 status=state,
                 association=str(assoc),
+                extraction_quality=quality,
+                missing_fields=missing,
                 created_at=d.created_at,
                 analysis_id=r.id if r else None,
-                summary=[fact_label(str(f["key"])) + ": " + str(f["value"]) for f in safe_fields],
+                summary=summary,
                 can_view=d.status == "READY",
-                can_retry=d.status == "READY" and bool(r and r.retry_eligible),
+                can_retry=workspace.status == "ACTIVE"
+                and d.status == "READY"
+                and (
+                    not r
+                    or r.retry_eligible
+                    or r.status == "OCR_REQUIRED"
+                    or (r.status == "READY" and analysis_outdated(r))
+                ),
             )
         )
     findings = []

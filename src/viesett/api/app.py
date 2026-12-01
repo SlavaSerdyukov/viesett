@@ -15,6 +15,7 @@ from viesett.api.browser_routes import router as browser_router
 from viesett.api.coownership_routes import router as coownership_router
 from viesett.api.dependencies import Runtime
 from viesett.api.intelligence_routes import router as intelligence_router
+from viesett.api.listing_routes import router as listing_router
 from viesett.api.product_routes import router as product_router
 from viesett.api.property_routes import router as property_router
 from viesett.api.routes import router
@@ -39,6 +40,7 @@ def create_app(
     pipeline: SafetyPipeline | None = None,
     limiter: RateLimiter | None = None,
     source_transport: httpx.AsyncBaseTransport | None = None,
+    listing_transport: httpx.AsyncBaseTransport | None = None,
 ) -> FastAPI:
     config = settings or Settings()
     if config.demo_mode and source_transport is None:
@@ -109,8 +111,10 @@ def create_app(
     app.state.session_limiter = MemoryRateLimiter(5, 100)
     app.state.browser_limiter = MemoryRateLimiter(10, 1000)
     app.state.runtime = context
+    app.state.listing_transport = listing_transport
     app.state.engine = engine
     app.include_router(product_router)
+    app.include_router(listing_router)
     app.include_router(browser_router)
     app.include_router(router)
     app.include_router(property_router)

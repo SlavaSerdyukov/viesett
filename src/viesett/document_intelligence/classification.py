@@ -1,5 +1,6 @@
 import re
 
+from viesett.document_intelligence.layouts import is_waterinfo_report
 from viesett.domain.intelligence import AnalysisKind, Classification, PageText
 
 SIGNALS: dict[AnalysisKind, tuple[tuple[str, str, float], ...]] = {
@@ -24,7 +25,7 @@ SIGNALS: dict[AnalysisKind, tuple[tuple[str, str, float], ...]] = {
         ("soil_fields", r"grondeninformatieregister|kadastrale gegevens|CaPaKey", 0.2),
     ),
 }
-CLASSIFIER_VERSION = "signals:2.0.0"
+CLASSIFIER_VERSION = "signals:2.1.0"
 
 
 def classify(pages: PageText) -> Classification:
@@ -66,6 +67,20 @@ def classify(pages: PageText) -> Classification:
     competing_headings = sum(
         bool(re.search(signals[0][1], text, re.I)) for signals in SIGNALS.values()
     ) + sum(bool(re.search(heading_pattern(kind), text)) for kind in HEADINGS)
+    if pages.pages and is_waterinfo_report(pages):
+        return Classification(
+            predicted_kind=AnalysisKind.FLOOD_REPORT
+            if competing_headings == 0
+            else AnalysisKind.UNKNOWN,
+            confidence=1.0,
+            matched_signals=[
+                "waterinfo_cover",
+                "parcel_section",
+                "score_labels",
+                "waterinfo_source",
+            ],
+            classifier_version=CLASSIFIER_VERSION,
+        )
     accepted = score >= 0.8 and len(signals) >= 2 and competing_headings == 1
     return Classification(
         predicted_kind=kind if accepted else AnalysisKind.UNKNOWN,

@@ -152,16 +152,26 @@ export function App() {
           · No live register
         </div>
       )}
-      {config.data?.browser_sessions && !sessionChecked ? (
+      {config.isPending ||
+      (config.data?.browser_sessions && !sessionChecked) ? (
         <main id="main" className="start">
           <Brand />
-          <Busy>Restoring your private session…</Busy>
+          <Busy>
+            {config.isPending
+              ? "Opening Viesett…"
+              : "Restoring your private session…"}
+          </Busy>
         </main>
       ) : (
         <Routes>
           <Route
             path="/"
-            element={<Start demo={config.data?.demo ?? false} />}
+            element={
+              <Start
+                demo={config.data?.demo ?? false}
+                listingLinks={config.data?.listing_links ?? false}
+              />
+            }
           />
           <Route
             path="/workspaces/:id/documents/:documentId"

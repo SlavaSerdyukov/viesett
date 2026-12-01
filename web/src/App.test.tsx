@@ -44,7 +44,7 @@ async function page(section: string, d = data()) {
   vi.spyOn(api, "dossier").mockResolvedValue(d);
   mount(<App />, `/workspaces/${d.workspace.id}/${section}`);
   await userEvent.click(
-    screen.getByRole("button", { name: "Connect to dossier" }),
+    await screen.findByRole("button", { name: "Connect to dossier" }),
   );
   await userEvent.type(screen.getByLabelText("Access token"), "t".repeat(64));
   await userEvent.click(screen.getByRole("button", { name: "Connect" }));
@@ -55,6 +55,7 @@ beforeEach(() => {
     development_session: false,
     browser_sessions: false,
     demo: false,
+    listing_links: false,
     max_upload_bytes: 10 * 1024 * 1024,
   });
   vi.spyOn(api, "workspaces").mockResolvedValue([]);
@@ -80,7 +81,7 @@ it("submits the address form and renders the official preview", async () => {
   });
   mount(<App />);
   await userEvent.type(
-    screen.getByLabelText("Enter the property address"),
+    await screen.findByLabelText("Enter the property address"),
     "Teststraat 42 Gent",
   );
   await userEvent.click(screen.getByRole("button", { name: "Check property" }));
@@ -177,7 +178,7 @@ it("opens a selected preview as a private dossier after connecting", async () =>
   vi.spyOn(api, "dossier").mockResolvedValue(data());
   mount(<App />);
   await userEvent.type(
-    screen.getByLabelText("Enter the property address"),
+    await screen.findByLabelText("Enter the property address"),
     "Teststraat",
   );
   await userEvent.click(screen.getByRole("button", { name: "Check property" }));
@@ -382,7 +383,7 @@ it("shows a safe error state for a failed preview", async () => {
   );
   mount(<App />);
   await userEvent.type(
-    screen.getByLabelText("Enter the property address"),
+    await screen.findByLabelText("Enter the property address"),
     "Teststraat",
   );
   await userEvent.click(screen.getByRole("button", { name: "Check property" }));
@@ -444,7 +445,7 @@ it("can confirm a previously unavailable property inside the same dossier", asyn
   vi.spyOn(api, "dossier").mockResolvedValue(d);
   mount(<App />, `/workspaces/${d.workspace.id}/overview`);
   await userEvent.click(
-    screen.getByRole("button", { name: "Connect to dossier" }),
+    await screen.findByRole("button", { name: "Connect to dossier" }),
   );
   await userEvent.type(screen.getByLabelText("Access token"), "t".repeat(64));
   await userEvent.click(screen.getByRole("button", { name: "Connect" }));
@@ -469,4 +470,25 @@ it("retries processing without recording a new manual classification", async () 
   await page("documents", d);
   await userEvent.click(screen.getByRole("button", { name: "Retry reading" }));
   expect(api.retry).toHaveBeenCalledWith(d.workspace.id, d.documents[0].id);
+});
+
+it("shows weak extraction and unconfirmed association even after processing completed", async () => {
+  const d = data();
+  Object.assign(d.documents[0], {
+    kind: "ELECTRICAL_INSPECTION",
+    status: "ANALYZED",
+    association: "UNVERIFIED",
+    extraction_quality: "MINIMAL",
+    missing_fields: ["Installation address", "Inspection conclusion"],
+    can_retry: true,
+  });
+  await page("documents", d);
+  expect(screen.getByText("Limited information read")).toBeVisible();
+  expect(screen.getByText("Property association not confirmed")).toBeVisible();
+  expect(
+    screen.getByText(
+      "Could not read: Installation address, Inspection conclusion.",
+    ),
+  ).toBeVisible();
+  expect(screen.getByRole("button", { name: "Retry reading" })).toBeVisible();
 });

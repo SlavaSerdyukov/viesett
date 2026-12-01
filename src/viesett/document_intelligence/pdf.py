@@ -30,7 +30,15 @@ class PdfLimits:
     timeout: float = 8
 
 
-def extract_text(content: bytes, limits: PdfLimits) -> PageText:
+def usable_text(text: str) -> bool:
+    nonspace = sum(not c.isspace() for c in text)
+    invalid = sum(unicodedata.category(c) in {"Cc", "Co"} and not c.isspace() for c in text)
+    return sum(c.isalnum() for c in text) >= 30 and invalid <= nonspace * 0.1
+
+
+def extract_text(
+    content: bytes, limits: PdfLimits, *, collect_poor_pages: bool = False
+) -> PageText:
     """Called in the disposable parser process; never in the API event loop."""
     logging.getLogger("pypdf").disabled = True
     if len(content) > limits.max_bytes:
@@ -62,10 +70,11 @@ def extract_text(content: bytes, limits: PdfLimits) -> PageText:
                 raise ExtractionFailure("pdf_text_limit")
             # A tiny header over a scan is not a usable text layer. Mixed scans
             # also require OCR; never call a partial extraction complete.
-            if sum(c.isalnum() for c in text) < 30 and (page.get("/Resources") or text.strip()):
+            poor = not usable_text(text) and bool(page.get("/Resources") or text.strip())
+            if poor and not collect_poor_pages:
                 raise ExtractionFailure("ocr_required")
-            pages.append(TextPage(number=number, text=text))
-        if sum(sum(c.isalnum() for c in p.text) for p in pages) < 30:
+            pages.append(TextPage(number=number, text="" if poor else text, needs_ocr=poor))
+        if not any(p.needs_ocr or usable_text(p.text) for p in pages):
             raise ExtractionFailure("ocr_required")
         return PageText(pages=pages)
     except ExtractionFailure:
@@ -76,7 +85,9 @@ def extract_text(content: bytes, limits: PdfLimits) -> PageText:
         raise ExtractionFailure("malformed_pdf") from None
 
 
-async def extract_isolated(content: bytes, limits: PdfLimits) -> PageText:
+async def extract_isolated(
+    content: bytes, limits: PdfLimits, *, collect_poor_pages: bool = False
+) -> PageText:
     process = await asyncio.create_subprocess_exec(
         sys.executable,
         "-m",
@@ -85,6 +96,7 @@ async def extract_isolated(content: bytes, limits: PdfLimits) -> PageText:
         str(limits.max_pages),
         str(limits.max_characters),
         str(limits.max_stream_bytes),
+        "selective" if collect_poor_pages else "native",
         stdin=asyncio.subprocess.PIPE,
         stdout=asyncio.subprocess.PIPE,
         stderr=asyncio.subprocess.DEVNULL,

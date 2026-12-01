@@ -4,7 +4,7 @@ import { FindingCard } from "./Findings";
 import { CoOwnership } from "./CoOwnership";
 import { Questions } from "./Questions";
 import type { DossierSnapshotResponse as Dossier } from "../contracts";
-import { label, kind, date } from "../copy";
+import { label, kind, date, documentReadingStatus } from "../copy";
 import { Requirements } from "../Requirements";
 import { PrintActions, PrintDisclaimer } from "../PrintActions";
 import { SourceAppendix } from "../SourceCitations";
@@ -45,7 +45,8 @@ export function PrintDossier({ data }: { data: Dossier }) {
       <h2>Documents supplied</h2>
       {data.documents.map((d) => (
         <p key={d.id}>
-          {d.filename} · {kind(d.kind)} · {label(d.status)} ·{" "}
+          {d.filename} · {kind(d.kind)} ·{" "}
+          {documentReadingStatus(d.status, d.extraction_quality)} ·{" "}
           {label(d.association)}. {d.summary.join("; ")}
         </p>
       ))}

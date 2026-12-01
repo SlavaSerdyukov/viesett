@@ -66,6 +66,8 @@ class SourceLocator(Schema):
     start_offset: int | None = Field(default=None, ge=0)
     end_offset: int | None = Field(default=None, gt=0)
     parser_version: str | None = Field(default=None, max_length=80)
+    ocr_engine: str | None = Field(default=None, max_length=80)
+    ocr_engine_version: str | None = Field(default=None, max_length=100)
     effective_date: date | None = None
     currency: str | None = Field(default=None, max_length=3)
     context: str | None = Field(default=None, max_length=120)
@@ -193,7 +195,7 @@ class FindingOut(FindingCreate):
 
 
 class DraftCreate(Schema):
-    requested_document_types: list[DocumentKind] = Field(min_length=1, max_length=22)
+    requested_document_types: list[DocumentKind] = Field(min_length=1, max_length=len(DocumentKind))
     language: Literal["en", "nl"] = "en"
 
 

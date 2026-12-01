@@ -6,17 +6,19 @@ import json
 from collections import Counter
 from datetime import date
 from pathlib import Path
-from typing import Literal
+from typing import Literal, cast
 from uuid import NAMESPACE_URL, uuid5
 
 from pydantic import Field, JsonValue
 
 from viesett.coownership.extraction import extract_co
-from viesett.core.config import PROJECT_ROOT
+from viesett.core.config import PROJECT_ROOT, Settings
 from viesett.document_intelligence.association import associate
 from viesett.document_intelligence.classification import classify
 from viesett.document_intelligence.extractors import extract_fields
-from viesett.document_intelligence.pdf import ExtractionFailure, PdfLimits, extract_isolated
+from viesett.document_intelligence.ocr import UnusableOCRText, read_document
+from viesett.document_intelligence.pdf import ExtractionFailure
+from viesett.document_intelligence.quality import assess_quality
 from viesett.domain.base import Schema
 from viesett.domain.coownership import CO_KINDS
 from viesett.domain.intelligence import AnalysisKind, AssociationStatus, ExtractionStatus
@@ -60,7 +62,9 @@ def read_bounded(path: Path, maximum: int) -> bytes:
     return content
 
 
-async def evaluate_corpus(root: Path, *, authorized: bool = False) -> dict[str, JsonValue]:
+async def evaluate_corpus(
+    root: Path, *, authorized: bool = False, config: Settings | None = None
+) -> dict[str, JsonValue]:
     root = await asyncio.to_thread(root.resolve)
     local_root = await asyncio.to_thread((PROJECT_ROOT / ".local").resolve)
     if not root.is_relative_to(local_root):
@@ -81,27 +85,28 @@ async def evaluate_corpus(root: Path, *, authorized: bool = False) -> dict[str, 
         anchor = PropertySnapshot.model_validate_json(
             await asyncio.to_thread(read_bounded, path, 1024 * 1024)
         )
-    limits = PdfLimits(10 * 1024 * 1024, 150, 500_000, 4 * 1024 * 1024)
+    config = config or Settings()
     # No runtime provider/account/database is constructed. Text remains transient
     # inside the existing isolated parser and this process, never in a report.
     groups: dict[str, Counter[str]] = {}
     rule_counts: Counter[str] = Counter()
     inputs: list[DocumentInput] = []
+    details: list[JsonValue] = []
     attempted = 0
-    for entry in manifest.documents:
+    for number, entry in enumerate(manifest.documents, 1):
         counts = groups.setdefault(entry.expected_family.value, Counter())
         counts["documents"] += 1
         counts["expected_layout_" + entry.expected_layout_class] += 1
         counts["expected_fields"] += len(set(entry.expected_key_fields))
         path = local_file(root, entry.file, ".pdf")
         try:
-            content = await asyncio.to_thread(read_bounded, path, limits.max_bytes)
+            content = await asyncio.to_thread(read_bounded, path, config.max_upload_bytes)
         except (OSError, ValueError):
             counts["input_unavailable"] += 1
             continue
         try:
             attempted += 1
-            pages = await extract_isolated(content, limits)
+            pages = await read_document(content, config)
             prediction = classify(pages)
             kind = prediction.predicted_kind
             counts["classification_success"] += kind == entry.expected_family
@@ -121,6 +126,31 @@ async def evaluate_corpus(root: Path, *, authorized: bool = False) -> dict[str, 
             counts["unsupported_layout"] += status == "UNSUPPORTED_LAYOUT"
             counts["unparseable"] += status == "UNPARSEABLE"
             association = associate(fields, anchor).status if anchor else None
+            quality, missing = assess_quality(
+                kind,
+                ExtractionStatus.READY,
+                found,
+                association or AssociationStatus.UNVERIFIED,
+                status if kind in CO_KINDS else None,
+            )
+            details.append(
+                {
+                    "document_number": number,
+                    "kind": kind.value,
+                    "language_label": entry.language,
+                    "pages": len(pages.pages),
+                    "ocr_pages": len(pages.ocr.pages) if pages.ocr else 0,
+                    "ocr_engine": pages.ocr.engine if pages.ocr else None,
+                    "ocr_version": pages.ocr.version if pages.ocr else None,
+                    "quality": quality.value if quality else None,
+                    "fields": cast(list[JsonValue], sorted(found)),
+                    "expected_field_presence": {
+                        key: key in found for key in sorted(set(entry.expected_key_fields))
+                    },
+                    "missing_important_fields": cast(list[JsonValue], missing),
+                    "association": association.value if association else "NOT_EVALUATED",
+                }
+            )
             counts["association_" + (association.value if association else "NOT_EVALUATED")] += 1
             if anchor and kind not in CO_KINDS:
                 grouped: dict[str, list[Fact]] = {}
@@ -136,7 +166,22 @@ async def evaluate_corpus(root: Path, *, authorized: bool = False) -> dict[str, 
                     )
                 )
         except ExtractionFailure as failure:
-            counts["OCR_REQUIRED" if failure.code == "ocr_required" else "parsing_failed"] += 1
+            needs_ocr = failure.code.startswith("ocr_")
+            counts["OCR_REQUIRED" if needs_ocr else "parsing_failed"] += 1
+            detail: dict[str, JsonValue] = {
+                "document_number": number,
+                "quality": "OCR_REQUIRED" if needs_ocr else "FAILED",
+                "reason": failure.code,
+            }
+            if isinstance(failure, UnusableOCRText):
+                detail.update(
+                    pages=failure.total_pages,
+                    ocr_pages=failure.ocr_pages,
+                    usable_ocr_pages=failure.usable_ocr_pages,
+                    ocr_engine=failure.engine,
+                    ocr_version=failure.engine_version,
+                )
+            details.append(detail)
     if anchor:
         parcels = frozenset(p.capakey for p in anchor.parcels) if not anchor.stale else frozenset()
         baseline = {
@@ -168,6 +213,7 @@ async def evaluate_corpus(root: Path, *, authorized: bool = False) -> dict[str, 
         "OCR_REQUIRED": ocr,
         "ocr_frequency": ocr / total if total else None,
         "families": report_groups,
+        "document_coverage": details,
         "rule_impact": {key: value for key, value in sorted(rule_counts.items())}
         if anchor
         else "NOT_EVALUATED",

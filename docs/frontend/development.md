@@ -1,5 +1,7 @@
 # First web UX — local development
 
+For the real-property link workflow added on 2026-11-30, use the [listing intake guide](../integrations/listing-intake.md). It uses a separate database/storage directory with `VIESETT_DEMO_MODE=false`; the fictional demo below remains available as a separate mode.
+
 Use Python 3.12+, PostgreSQL and Node 24 LTS (local verification also ran on Node 25.6.1). Install Python dependencies using the existing project-local uv workflow and frontend dependencies with `npm ci --prefix web`. Commit `web/package-lock.json`; never commit `node_modules`, `dist`, test reports, tokens or private files.
 
 The frontend follows the [Vite React setup](https://vite.dev/guide/), [React Router declarative routing](https://reactrouter.com/start/declarative/installation) and [TanStack Query](https://tanstack.com/query/latest/docs/framework/react/overview). It uses native fetch and local CSS/component classes, with system fonts and Lucide icons. There is no external font, UI framework, analytics SDK or Node backend. Pages are separated under `web/src/pages/`; shared presentation/access/API/contracts live alongside them. [Playwright webServer configuration](https://playwright.dev/docs/test-webserver) starts local services for deterministic browser tests.

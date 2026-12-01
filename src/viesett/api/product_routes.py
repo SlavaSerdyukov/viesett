@@ -31,6 +31,7 @@ router = APIRouter(prefix="/api/v1")
 async def config(request: Request) -> WebConfigResponse:
     settings = runtime(request).settings
     return WebConfigResponse(
+        listing_links=settings.listing_intake_enabled and not settings.demo_mode,
         development_session=settings.allow_development_web_sessions,
         demo=settings.demo_mode,
         max_upload_bytes=settings.max_upload_bytes,

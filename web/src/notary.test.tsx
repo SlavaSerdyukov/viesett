@@ -27,6 +27,7 @@ it("routes Prepare for notary and Print full dossier to different, dedicated vie
     demo: true,
     development_session: false,
     browser_sessions: true,
+    listing_links: false,
     max_upload_bytes: 1024,
   });
   vi.spyOn(api, "restore").mockResolvedValue({

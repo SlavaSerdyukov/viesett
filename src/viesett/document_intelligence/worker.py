@@ -16,7 +16,11 @@ def main() -> int:
         pass
     limits = PdfLimits(*(int(value) for value in sys.argv[1:5]))
     try:
-        result = extract_text(sys.stdin.buffer.read(limits.max_bytes + 1), limits)
+        result = extract_text(
+            sys.stdin.buffer.read(limits.max_bytes + 1),
+            limits,
+            collect_poor_pages=sys.argv[5:6] == ["selective"],
+        )
         sys.stdout.buffer.write(result.model_dump_json().encode())
         return 0
     except ExtractionFailure as error:

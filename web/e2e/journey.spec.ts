@@ -484,3 +484,124 @@ test("search catalog and delete a whole dossier @desktop", async ({ page }) => {
     (await page.request.get(`/api/v1/workspaces/${wid}/dossier`)).status(),
   ).toBe(404);
 });
+
+test("listing link → separate dossiers → isolated PDF upload", async ({
+  page,
+}) => {
+  const listingUrl =
+    "https://www.immoweb.be/nl/zoekertje/huis/te-koop/gent/9000/8811001";
+  // Listing bytes and official fixtures are synthetic. Real-mode ownership and
+  // current-date semantics are separately verified by backend integration tests.
+  await page.route("**/api/v1/web-config", async (route) => {
+    const response = await route.fetch();
+    await route.fulfill({
+      json: { ...(await response.json()), demo: false, listing_links: true },
+    });
+  });
+  await page.route("**/api/v1/listing-preview", async (route) => {
+    expect(route.request().postDataJSON().url).toBe(
+      listingUrl + "?utm_source=sharing",
+    );
+    await route.fulfill({
+      json: {
+        status: "ADDRESS_FOUND",
+        listing_url: listingUrl,
+        address_query: "Teststraat 42, 9000 Gent",
+        authority: "UNVERIFIED",
+      },
+    });
+  });
+  await page.goto("/");
+  await page
+    .getByLabel("Enter the property address")
+    .fill(listingUrl + "?utm_source=sharing");
+  await activate(page.getByRole("button", { name: "Check property" }));
+  await expect(
+    page.getByRole("status", { name: "Listing address result" }),
+  ).toContainText("listing is unverified");
+  await activate(page.getByRole("button", { name: "Create buyer dossier" }));
+  if (evaluationToken) {
+    await page.getByLabel("Access token").fill(evaluationToken);
+    await page.getByRole("button", { name: "Connect", exact: true }).click();
+  } else {
+    const issued = page.waitForResponse(
+      (r) =>
+        new URL(r.url()).pathname === "/api/v1/development/session" &&
+        r.status() === 200,
+    );
+    await page
+      .getByRole("button", { name: "Start private evaluation" })
+      .click();
+    evaluationToken = (await (await issued).json()).token;
+  }
+  await expect(
+    page.getByRole("heading", { name: "Dossier completeness" }),
+  ).toBeVisible();
+  const firstId = new URL(page.url()).pathname.split("/")[2];
+  await activate(page.getByRole("link", { name: "Documents", exact: true }));
+  await expect(
+    page.getByRole("heading", { name: "No property documents yet" }),
+  ).toBeVisible();
+  await page
+    .getByLabel("Upload property PDFs")
+    .setInputFiles(path.resolve("e2e/fixtures/epc.pdf"));
+  await page.getByRole("checkbox").check();
+  await activate(page.getByRole("button", { name: "Continue", exact: true }));
+  await expect(page.getByText("Analyzed", { exact: true })).toBeVisible({
+    timeout: 20000,
+  });
+  const firstData = await (
+    await page.request.get(`/api/v1/workspaces/${firstId}/dossier`)
+  ).json();
+  await activate(
+    page
+      .getByRole("link", { name: "Add another property", exact: true })
+      .last(),
+  );
+  await page
+    .getByLabel("Enter the property address")
+    .fill("Teststraat 42 bus 1, 9000 Gent");
+  await activate(page.getByRole("button", { name: "Check property" }));
+  await activate(page.getByRole("button", { name: "Create buyer dossier" }));
+  await expect(
+    page.getByRole("heading", { name: "Dossier completeness" }),
+  ).toBeVisible();
+  const secondId = new URL(page.url()).pathname.split("/")[2];
+  expect(secondId).not.toBe(firstId);
+  await activate(page.getByRole("link", { name: "Documents", exact: true }));
+  await expect(
+    page.getByRole("heading", { name: "No property documents yet" }),
+  ).toBeVisible();
+  await page.reload();
+  await expect(
+    page.getByRole("heading", { name: "No property documents yet" }),
+  ).toBeVisible();
+  const secondData = await (
+    await page.request.get(`/api/v1/workspaces/${secondId}/dossier`)
+  ).json();
+  expect(secondData.documents).toHaveLength(0);
+  expect(
+    (
+      await page.request.get(
+        `/api/v1/workspaces/${secondId}/documents/${firstData.documents[0].id}/content`,
+      )
+    ).status(),
+  ).toBe(404);
+  await activate(
+    page
+      .getByRole("link", { name: "Add another property", exact: true })
+      .last(),
+  );
+  await expect(
+    page.locator(`a[href="/workspaces/${firstId}/overview"]`),
+  ).toBeVisible();
+  await expect(
+    page.locator(`a[href="/workspaces/${secondId}/overview"]`),
+  ).toBeVisible();
+  expect(
+    await page.evaluate(
+      () => document.documentElement.scrollWidth <= innerWidth,
+    ),
+  ).toBe(true);
+  if (test.info().project.name === "desktop") await accessible(page);
+});

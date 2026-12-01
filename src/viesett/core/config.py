@@ -29,6 +29,8 @@ class Settings(BaseSettings):
     web_origins: list[str] = []
     allow_development_web_sessions: bool = False
     demo_mode: bool = False
+    listing_intake_enabled: bool = False
+    listing_sources_reviewed: bool = False
     preview_rate_limit_per_minute: int = Field(default=5, ge=1, le=30)
     browser_sessions_enabled: bool = False
     browser_cookie_secure: bool = True
@@ -63,9 +65,18 @@ class Settings(BaseSettings):
     pdf_max_characters: int = Field(default=500_000, ge=100, le=2_000_000)
     pdf_max_stream_bytes: int = Field(default=4 * 1024 * 1024, ge=1024, le=16 * 1024 * 1024)
     pdf_timeout_seconds: float = Field(default=8, gt=0, le=15)
+    ocr_executable: Path | None = None
+    ocr_max_pages: int = Field(default=30, ge=1, le=40)
+    ocr_timeout_seconds: float = Field(default=18, gt=0, le=80)
 
     @model_validator(mode="after")
     def validate_safety(self) -> "Settings":
+        if self.ocr_executable is not None and not self.ocr_executable.is_absolute():
+            raise ValueError("An absolute path to the configured local OCR worker is required")
+        if self.ocr_executable and (
+            self.pdf_timeout_seconds + self.ocr_timeout_seconds + 2 >= self.request_timeout_seconds
+        ):
+            raise ValueError("The request budget must cover PDF reading and local OCR")
         if not self.database_url.get_secret_value().startswith("postgresql+asyncpg://"):
             raise ValueError("PostgreSQL with asyncpg is required")
         if self.max_request_bytes < self.max_upload_bytes:
@@ -109,6 +120,8 @@ class Settings(BaseSettings):
         ):
             raise ValueError("Private beta requires reviewed production settings and one worker")
         if self.environment == "production":
+            if self.listing_intake_enabled and not self.listing_sources_reviewed:
+                raise ValueError("Production listing intake requires reviewed provider access")
             if self.browser_sessions_enabled and (
                 not self.browser_cookie_secure
                 or any(not o.startswith("https://") for o in self.web_origins)

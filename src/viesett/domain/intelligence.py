@@ -14,6 +14,7 @@ class AnalysisKind(StrEnum):
     ASBESTOS_CERTIFICATE = "ASBESTOS_CERTIFICATE"
     ELECTRICAL_INSPECTION = "ELECTRICAL_INSPECTION"
     SOIL_CERTIFICATE = "SOIL_CERTIFICATE"
+    FLOOD_REPORT = "FLOOD_REPORT"
     SYNDIC_INFORMATION = "SYNDIC_INFORMATION"
     AGM_MINUTES = "AGM_MINUTES"
     EXTRAORDINARY_AGM_MINUTES = "EXTRAORDINARY_AGM_MINUTES"
@@ -34,6 +35,15 @@ class ExtractionStatus(StrEnum):
     OCR_REQUIRED = "OCR_REQUIRED"
     FAILED = "FAILED"
     DELETED = "DELETED"
+
+
+class ExtractionQuality(StrEnum):
+    COMPLETE = "COMPLETE"
+    PARTIAL = "PARTIAL"
+    MINIMAL = "MINIMAL"
+    OCR_REQUIRED = "OCR_REQUIRED"
+    UNSUPPORTED = "UNSUPPORTED"
+    FAILED = "FAILED"
 
 
 class AssociationStatus(StrEnum):
@@ -68,11 +78,21 @@ class Association(Schema):
 class TextPage(Schema):
     number: int = Field(ge=1)
     text: str
+    needs_ocr: bool = False
+
+
+class OCRProvenance(Schema):
+    engine: str = Field(max_length=80)
+    version: str = Field(max_length=100)
+    languages: list[str] = Field(max_length=3)
+    pages: list[int] = Field(max_length=40)
+    created_at: datetime
 
 
 class PageText(Schema):
     parser_version: str = "pdf-text:1.0.0"
     pages: list[TextPage]
+    ocr: OCRProvenance | None = None
 
 
 class ExtractedField(Schema):

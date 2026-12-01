@@ -19,6 +19,7 @@ CO_KINDS = frozenset(AnalysisKind) - {
     AnalysisKind.ASBESTOS_CERTIFICATE,
     AnalysisKind.ELECTRICAL_INSPECTION,
     AnalysisKind.SOIL_CERTIFICATE,
+    AnalysisKind.FLOOD_REPORT,
 }
 
 

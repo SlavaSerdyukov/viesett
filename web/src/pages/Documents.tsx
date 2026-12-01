@@ -17,7 +17,7 @@ import type {
   DocumentSummaryResponse,
   DossierSnapshotResponse as Dossier,
 } from "../contracts";
-import { date, kind } from "../copy";
+import { date, documentReadingStatus, kind } from "../copy";
 import { Requirements } from "../Requirements";
 export function Documents({
   data,
@@ -175,16 +175,36 @@ export function Documents({
                 {kind(d.kind)} · {date(d.created_at)}
               </p>
               <div className="status-row">
-                <Badge status={d.status} />
-                <Badge status={d.association} />
+                <Badge
+                  status={
+                    d.extraction_quality === "PARTIAL"
+                      ? "PARTIAL"
+                      : d.extraction_quality === "MINIMAL"
+                        ? "REVIEW"
+                        : d.status
+                  }
+                  text={documentReadingStatus(d.status, d.extraction_quality)}
+                />
+                <Badge
+                  status={d.association}
+                  text={
+                    d.association === "UNVERIFIED"
+                      ? "Property association not confirmed"
+                      : undefined
+                  }
+                />
               </div>
+              {!!d.missing_fields?.length && (
+                <p>Could not read: {d.missing_fields.join(", ")}.</p>
+              )}
               {d.summary.map((s) => (
                 <p key={s}>{s}</p>
               ))}
               {d.status === "OCR_REQUIRED" && (
                 <p>
-                  This PDF appears to be scanned. Viesett cannot read it
-                  automatically yet. You can keep the document or delete it.
+                  This PDF appears to be scanned or has an unreadable text
+                  layer. OCR has not produced usable text for every required
+                  page. You can keep the document or delete it.
                 </p>
               )}
               {d.status === "UNKNOWN" && (
@@ -210,6 +230,7 @@ export function Documents({
               {d.can_retry && (
                 <button
                   className="text-button"
+                  disabled={busy}
                   onClick={() => void change(d.id)}
                 >
                   Retry reading

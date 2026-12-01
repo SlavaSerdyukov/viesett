@@ -70,12 +70,12 @@ export function Brand() {
   );
 }
 
-export function Badge({ status }: { status: string }) {
+export function Badge({ status, text }: { status: string; text?: string }) {
   return (
     <span
       className={`badge ${["WARNING", "REVIEW", "MISSING", "PARTIAL", "BLOCKING_DATA_GAP", "FAILED", "OCR_REQUIRED", "MISMATCH"].includes(status) ? "review" : ["ANALYZED", "MATCHED", "PRESENT", "EXPLICIT_NONE", "RESOLVED"].includes(status) ? "good" : ""}`}
     >
-      {label(status)}
+      {text ?? label(status)}
     </span>
   );
 }

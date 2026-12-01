@@ -150,6 +150,7 @@ export function DossierPage({ maxBytes }: { maxBytes: number }) {
           <Link to="/">
             All dossiers <ArrowUpRight size={14} />
           </Link>
+          <Link to="/">Add another property</Link>
           <button className="text-button muted" onClick={access.disconnect}>
             Log out
           </button>
@@ -302,6 +303,9 @@ export function DossierPage({ maxBytes }: { maxBytes: number }) {
             </>
           )}
           <footer className="dossier-footer">
+            <Link className="text-button" to="/">
+              Add another property
+            </Link>
             <span>Source-backed information. A clearer next step.</span>
             <span>Private dossier · Viesett</span>
             <DeleteDossier

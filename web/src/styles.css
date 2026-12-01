@@ -368,6 +368,13 @@ input[type="radio"] {
   margin: 32px 0 50px;
   font-size: 13px;
 }
+.listing-notice {
+  max-width: 750px;
+  border-left: 3px solid var(--forest);
+  padding: 8px 16px;
+  margin: 18px 0;
+  font-size: 13px;
+}
 .demo-entry small {
   width: 100%;
   color: #596c55;

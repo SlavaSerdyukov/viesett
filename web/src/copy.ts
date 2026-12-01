@@ -4,6 +4,7 @@ export const kindLabels: Record<string, string> = {
   ASBESTOS_CERTIFICATE: "Asbestos certificate",
   ELECTRICAL_INSPECTION: "Electrical inspection",
   SOIL_CERTIFICATE: "Soil certificate",
+  FLOOD_REPORT: "Waterinfo flood report",
   SYNDIC_INFORMATION: "Syndic information",
   AGM_MINUTES: "General meeting minutes",
   EXTRAORDINARY_AGM_MINUTES: "Extraordinary meeting minutes",
@@ -72,6 +73,13 @@ export const statusLabels: Record<string, string> = {
 };
 export function label(code: string) {
   return statusLabels[code] ?? code.toLowerCase().replaceAll("_", " ");
+}
+export function documentReadingStatus(status: string, quality?: string | null) {
+  if (status === "ANALYZED" && quality === "COMPLETE") return "Analyzed";
+  if (quality === "PARTIAL") return "Partially analyzed";
+  if (quality === "MINIMAL") return "Limited information read";
+  if (quality === "UNSUPPORTED") return "Unsupported document";
+  return label(status);
 }
 export function kind(code: string) {
   return kindLabels[code] ?? code.toLowerCase().replaceAll("_", " ");

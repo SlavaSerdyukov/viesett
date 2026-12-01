@@ -17,7 +17,7 @@ from viesett.domain.coownership import (
     PackageComponent,
     PlannedWork,
 )
-from viesett.domain.intelligence import AnalysisKind, Requirement
+from viesett.domain.intelligence import AnalysisKind, ExtractionQuality, Requirement
 from viesett.domain.property import FloodResult, HeritageMatch, SourceAttribution, SourceState
 from viesett.domain.schemas import WorkspaceOut
 from viesett.domain.types import Authority, Severity
@@ -90,6 +90,8 @@ class DocumentSummaryResponse(Schema):
     kind: str
     status: str
     association: str
+    extraction_quality: ExtractionQuality | None = None
+    missing_fields: list[str] = Field(default_factory=list)
     created_at: datetime
     processing_since: datetime | None = None
     analysis_id: UUID | None = None
@@ -184,6 +186,7 @@ class DossierSnapshotResponse(Schema):
 
 
 class WebConfigResponse(Schema):
+    listing_links: bool = False
     development_session: bool
     demo: bool
     max_upload_bytes: int

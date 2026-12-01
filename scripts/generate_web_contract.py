@@ -8,6 +8,7 @@ from typing import Any
 from pydantic import BaseModel
 
 from viesett.api.browser_routes import BrowserSessionResponse
+from viesett.domain.listing import ListingPreview
 from viesett.domain.product import (
     DossierSnapshotResponse,
     PreviewResponse,
@@ -53,6 +54,7 @@ def main() -> None:
     definitions = {}
     models: list[type[BaseModel]] = [
         BrowserSessionResponse,
+        ListingPreview,
         DossierSnapshotResponse,
         PreviewResponse,
         SessionResponse,

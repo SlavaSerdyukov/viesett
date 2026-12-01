@@ -6,6 +6,7 @@ import type {
   WebConfigResponse,
   WorkspaceOut,
   BrowserSessionResponse,
+  ListingPreview,
 } from "./contracts";
 let token: string | null = null;
 let browserSessions = false;
@@ -94,6 +95,15 @@ export const api = {
     request<PreviewResponse>(
       "/property-preview",
       { method: "POST", body: JSON.stringify(selection) },
+      false,
+    ),
+  listing: (url: string) =>
+    request<ListingPreview>(
+      "/listing-preview",
+      {
+        method: "POST",
+        body: JSON.stringify({ url }),
+      },
       false,
     ),
   session: () =>

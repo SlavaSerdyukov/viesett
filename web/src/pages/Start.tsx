@@ -18,12 +18,20 @@ import { Brand, Busy, ErrorMessage, Badge, PropertyFacts } from "../components";
 import type {
   PreviewResponse,
   DossierSnapshotResponse as Dossier,
+  ListingPreview,
 } from "../contracts";
-export function Start({ demo }: { demo: boolean }) {
+export function Start({
+  demo,
+  listingLinks = false,
+}: {
+  demo: boolean;
+  listingLinks?: boolean;
+}) {
   const [selection, setSelection] = useState<Selection>({ query: "" }),
     [preview, setPreview] = useState<PreviewResponse | null>(null),
     [busy, setBusy] = useState(false),
     [error, setError] = useState<unknown>(null);
+  const [listing, setListing] = useState<ListingPreview | null>(null);
   const queryClient = useQueryClient();
   const previewRequest = useRef(0);
   const title = useRef<HTMLHeadingElement>(null);
@@ -44,8 +52,19 @@ export function Start({ demo }: { demo: boolean }) {
     const request = ++previewRequest.current;
     setBusy(true);
     setError(null);
+    setPreview(null);
+    setListing(null);
     try {
-      const result = await api.preview(selection);
+      let lookup = selection;
+      if (/^https?:\/\//i.test(selection.query.trim())) {
+        const found = await api.listing(selection.query.trim());
+        if (request !== previewRequest.current) return;
+        setListing(found);
+        if (found.status !== "ADDRESS_FOUND" || !found.address_query) return;
+        lookup = { query: found.address_query };
+        setSelection(lookup);
+      }
+      const result = await api.preview(lookup);
       if (request === previewRequest.current) setPreview(result);
     } catch (e) {
       if (request === previewRequest.current) setError(e);
@@ -97,17 +116,22 @@ export function Start({ demo }: { demo: boolean }) {
             <input
               id="address"
               name="address"
-              placeholder="Street, house number, city"
+              placeholder={
+                listingLinks
+                  ? "Immoweb link or street, house number, city"
+                  : "Street, house number, city"
+              }
               value={selection.query}
               onChange={(e) => {
                 previewRequest.current += 1;
                 setSelection({ query: e.target.value });
                 setPreview(null);
                 setError(null);
+                setListing(null);
                 setBusy(false);
               }}
               minLength={3}
-              maxLength={500}
+              maxLength={listingLinks ? 2048 : 500}
               required
               autoComplete="street-address"
             />
@@ -119,10 +143,37 @@ export function Start({ demo }: { demo: boolean }) {
         <p className="small muted">
           {demo
             ? "Demo addresses: Teststraat 42, 9000 Gent and Teststraat 42 bus 1, 9000 Gent. Real addresses are not looked up in this mode."
-            : "Address queries are checked with official public sources. Preview history is not saved."}
+            : listingLinks
+              ? "Paste an Immoweb listing link or enter an address. Review the official property before creating its private dossier."
+              : "Address queries are checked with official public sources. Preview history is not saved."}
         </p>
+        {listing && (
+          <div
+            className="listing-notice"
+            role="status"
+            aria-label="Listing address result"
+          >
+            {listing.status === "ADDRESS_FOUND" ? (
+              <p>
+                Address from the listing:{" "}
+                <strong>{listing.address_query}</strong>. The listing is
+                unverified; official records are checked separately.
+              </p>
+            ) : (
+              <p>
+                {listing.status === "UNSUPPORTED_LINK"
+                  ? "Use an Immoweb property listing link, or enter the full property address."
+                  : listing.status === "DISABLED"
+                    ? "Listing import is unavailable in this mode. Enter the full property address to continue."
+                    : listing.status === "ADDRESS_REQUIRED"
+                      ? "The listing does not publish an unambiguous full address. Enter the street, number, postcode and municipality to continue."
+                      : "The listing could not be read. You can continue by entering the full property address."}
+              </p>
+            )}
+          </div>
+        )}
         <ErrorMessage error={error} />
-        {busy && <Busy>Checking the official property register…</Busy>}
+        {busy && <Busy>Finding the property…</Busy>}
         {preview && (
           <PreviewCard
             busy={access.working}
