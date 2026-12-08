@@ -27,6 +27,18 @@ services:
         condition: service_healthy
     volumes:
       - private-objects:/app/.local/objects
+  document-worker:
+    build: .
+    profiles: ["api"]
+    command: ["python", "-m", "viesett.document_worker"]
+    environment:
+      VIESETT_DATABASE_URL: postgresql+asyncpg://viesett:development-only@db:5432/viesett
+      VIESETT_OCR_PORTABLE: "true"
+    depends_on:
+      db:
+        condition: service_healthy
+    volumes:
+      - private-objects:/app/.local/objects
 volumes:
   postgres-data:
   private-objects:

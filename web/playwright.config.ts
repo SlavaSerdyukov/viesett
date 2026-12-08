@@ -74,5 +74,17 @@ export default defineConfig({
       reuseExistingServer: false,
       timeout: 30_000,
     },
+    {
+      command: "cd .. && .venv/bin/python -m viesett.document_worker",
+      wait: { stderr: /document_worker_ready/ },
+      timeout: 30_000,
+      env: {
+        PYTHONPATH: path.resolve("../src"),
+        VIESETT_STORAGE_ROOT: path.resolve("../.local/m6-e2e-objects"),
+        VIESETT_OCR_EXECUTABLE: path.resolve(
+          "e2e/fixtures/synthetic_ocr_worker.py",
+        ),
+      },
+    },
   ],
 });

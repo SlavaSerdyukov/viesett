@@ -1,6 +1,6 @@
 # Document compatibility and local corpus evaluation
 
-The M6 run had no authorized material. M7 evaluated four authorized PDFs and observed one unreadable text layer. See the [M7 report](../implementation-report-m7.md) for before/after counts and remaining compatibility limits.
+M7 evaluated four authorized PDFs and observed one unreadable text layer. M7.1 reevaluated the same PDFs with [page-aware local OCR](../document-intelligence/ocr-production.md). See the [M7.1 report](../implementation-report-m7-1.md) for counts and remaining compatibility limits.
 
 Keep documents and manifests under the gitignored `.local/evaluation-corpus/` (or another subdirectory of repository `.local/`). The evaluator has no account/database/provider client and never uploads files. It uses the existing bounded isolated PDF parser/classifier/extractors; transient page text is not written to reports/logs. Inputs must be entitled/authorized, locally vetted material as described in [the evaluation guide](evaluation-guide.md). This tool is not a replacement for production upload safety.
 
@@ -33,9 +33,9 @@ Real material requires explicit operator acknowledgement; this flag is not third
 
 Output aggregates classification, extraction, association and rule-code counts by family. Document-level diagnostics use ordinal numbers and include field keys, expected-field presence, important missing-field names and safe OCR results. Field presence coverage includes expected fields on failed/OCR inputs in its denominator. Value accuracy requires separate evaluation. Co-ownership extraction supplies observed language. Manifest language/layout entries describe operator expectations. Reports omit names, paths, input IDs, raw text and values. If an evaluation temporarily links stored source files, remove those links and any exported identity snapshot when the run finishes.
 
-## Optional local OCR on macOS
+## CoreGraphics compatibility adapter on macOS
 
-The app and corpus evaluator share the same local worker configuration. Set `VIESETT_OCR_EXECUTABLE` to an absolute path to a trusted executable in a directory controlled by the operator. With the variable omitted, the normal native-text path identifies scans for review. The development adapter uses Tesseract via tesserocr, and Apple's local CoreGraphics PDF rasterizer. Python packages and Dutch/French language models are installed separately from the Viesett lockfile and ordinary CI. [tesserocr release](https://pypi.org/project/tesserocr/2.13.0/) · [Tesseract language data](https://github.com/tesseract-ocr/tessdata_fast/tree/4.1.0)
+The app worker and corpus evaluator share the same adapter selection. Use the [portable adapter](../document-intelligence/ocr-production.md) for the standard path. To select the legacy macOS adapter, set `VIESETT_OCR_EXECUTABLE` to an operator-controlled absolute executable and leave `VIESETT_OCR_PORTABLE=false`. The compatibility adapter uses Tesseract via tesserocr and Apple's local CoreGraphics PDF rasterizer. It uses a separate environment and Dutch/French assets.
 
 From the repository root with the Swift command-line tools installed:
 
@@ -59,8 +59,6 @@ export VIESETT_OCR_EXECUTABLE="$PWD/.local/ocr/worker"
 uv run python -m viesett.tools.evaluate_corpus --root .local/evaluation-corpus --authorized
 ```
 
-The worker receives PDF bytes on stdin and the required original page numbers as numeric arguments. The rasterizer passes ephemeral bounded PNGs through pipes. Native pages stay native. Recognized lines below confidence 75 are discarded. Text is rechecked before it enters the same document parser and evidence validation path. The current gate requires each requested page to pass. Remaining unreadable pages produce `OCR_REQUIRED` and no new facts.
-
-Default app limits are 30 OCR pages per PDF and 18 elapsed seconds for the worker. Hard configuration caps are 40 pages and 80 seconds. The 30-page real evaluation used a 75-second OCR limit and 100-second request deadline. Set both budgets explicitly for a comparable run. The request deadline must exceed the native PDF and OCR deadlines by more than two seconds. The local rasterizer caps the longest side at 2,400 pixels and the raster at 5.76 megapixels. The raster subprocess has five seconds per page. The worker caps derived UTF-8 text at 2 MB, the adapter caps its JSON pipe at 12 MiB, and the merged PDF text is subject to the existing parser character limit (500,000 by default). Existing PDF byte, page and stream limits still apply.
+The worker receives PDF bytes on stdin and the original page numbers as numeric arguments. The rasterizer passes ephemeral bounded PNGs through pipes. Native pages stay native. Recognized lines below confidence 75 are discarded. Accepted pages continue through classification and extraction while remaining page gaps appear as limitations. See the [production OCR guide](../document-intelligence/ocr-production.md) for page states and limits.
 
 Only an active workspace's READY source can create application analysis artifacts. Successful OCR text uses the same private artifact lifecycle as native text. The artifact records engine, version, languages, pages and creation time. Citations retain the original page and internal OCR metadata for affected fields. Source deletion removes OCR-derived artifacts and dependent records through the existing deletion flow. Page images are ephemeral. The document-processing purpose is unchanged. OCR and corpus runs use local processing without a cloud OCR provider, training or external document transmission.

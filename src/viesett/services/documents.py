@@ -45,6 +45,8 @@ async def upload_document(
     max_size: int,
     storage: PrivateObjectStorage,
     pipeline: SafetyPipeline,
+    *,
+    defer_commit: bool = False,
 ) -> tuple[PropertyDocument, bool]:
     workspace = await owned_workspace(db, user_id, workspace_id, lock=True)
     await require_upload_attestation(db, user_id)
@@ -108,7 +110,10 @@ async def upload_document(
             # Rejected content is never retained; keep only its private metadata.
             storage.delete(key)
         await db.execute(delete(ObjectDeletionTask).where(ObjectDeletionTask.storage_key == key))
-        await db.commit()
+        if defer_commit:
+            await db.flush()
+        else:
+            await db.commit()
     except BaseException:
         await db.rollback()
         # The durable reservation survives failure of this best-effort cleanup.

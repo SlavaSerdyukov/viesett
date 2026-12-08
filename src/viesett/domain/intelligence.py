@@ -75,10 +75,38 @@ class Association(Schema):
     signals: list[str] = Field(default_factory=list)
 
 
+class PageTextState(StrEnum):
+    NATIVE_TEXT = "NATIVE_TEXT"
+    OCR_TEXT = "OCR_TEXT"
+    UNREADABLE = "UNREADABLE"
+    BLANK = "BLANK"
+    NOT_PROCESSED = "NOT_PROCESSED"
+    FAILED = "FAILED"
+
+
+UNREADABLE_PAGE_STATES = {
+    PageTextState.UNREADABLE,
+    PageTextState.NOT_PROCESSED,
+    PageTextState.FAILED,
+}
+
+
 class TextPage(Schema):
     number: int = Field(ge=1)
     text: str
-    needs_ocr: bool = False
+    state: PageTextState = PageTextState.NATIVE_TEXT
+    ocr_attempted: bool = False
+    failure_code: str | None = None
+
+
+class PageReadability(Schema):
+    number: int
+    state: PageTextState
+    character_count: int
+    ocr_attempted: bool
+    ocr_engine: str | None = None
+    ocr_version: str | None = None
+    failure_code: str | None = None
 
 
 class OCRProvenance(Schema):
@@ -93,6 +121,20 @@ class PageText(Schema):
     parser_version: str = "pdf-text:1.0.0"
     pages: list[TextPage]
     ocr: OCRProvenance | None = None
+
+    def readings(self) -> list[PageReadability]:
+        return [
+            PageReadability(
+                number=page.number,
+                state=page.state,
+                character_count=len(page.text),
+                ocr_attempted=page.ocr_attempted,
+                ocr_engine=self.ocr.engine if self.ocr and page.ocr_attempted else None,
+                ocr_version=self.ocr.version if self.ocr and page.ocr_attempted else None,
+                failure_code=page.failure_code,
+            )
+            for page in self.pages
+        ]
 
 
 class ExtractedField(Schema):

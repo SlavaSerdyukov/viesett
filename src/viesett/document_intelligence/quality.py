@@ -49,6 +49,8 @@ def assess_quality(
     keys: Set[str],
     association: AssociationStatus,
     co_status: str | None = None,
+    *,
+    unreadable_pages: int = 0,
 ) -> tuple[ExtractionQuality | None, list[str]]:
     if status == ExtractionStatus.OCR_REQUIRED:
         return ExtractionQuality.OCR_REQUIRED, []
@@ -63,6 +65,11 @@ def assess_quality(
     count = len(profile) - len(missing)
     if (profile and count < 2) or not keys or co_status == "UNPARSEABLE":
         return ExtractionQuality.MINIMAL, missing
-    if missing or association != AssociationStatus.MATCHED or co_status == "PARTIALLY_PARSED":
+    if (
+        missing
+        or association != AssociationStatus.MATCHED
+        or co_status == "PARTIALLY_PARSED"
+        or unreadable_pages
+    ):
         return ExtractionQuality.PARTIAL, missing
     return ExtractionQuality.COMPLETE, []

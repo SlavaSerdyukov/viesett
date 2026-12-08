@@ -18,6 +18,7 @@ from viesett.domain.coownership import (
     PlannedWork,
 )
 from viesett.domain.intelligence import AnalysisKind, ExtractionQuality, Requirement
+from viesett.domain.jobs import JobStatus
 from viesett.domain.property import FloodResult, HeritageMatch, SourceAttribution, SourceState
 from viesett.domain.schemas import WorkspaceOut
 from viesett.domain.types import Authority, Severity
@@ -94,6 +95,11 @@ class DocumentSummaryResponse(Schema):
     missing_fields: list[str] = Field(default_factory=list)
     created_at: datetime
     processing_since: datetime | None = None
+    processing_started_at: datetime | None = None
+    processing_completed_at: datetime | None = None
+    job_status: JobStatus | None = None
+    page_count: int | None = None
+    unreadable_pages: int = 0
     analysis_id: UUID | None = None
     summary: list[str] = Field(default_factory=list)
     can_view: bool

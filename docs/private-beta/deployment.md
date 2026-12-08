@@ -18,7 +18,7 @@ Use a dedicated real-data database and absolute private storage root, separated 
 | `VIESETT_GRAR_API_KEY` | Optional assigned-plan secret, backend only |
 | demo/development session/safety flags | All false; startup rejects persisted demo markers |
 
-The chosen deployment option is **one worker**. A dedicated PostgreSQL connection holds a session advisory lock for the lifespan; a second worker/instance sharing this beta DB fails closed. The lock requires session-affine/direct database connectivity. Do not use a transaction-pooled proxy for it. This enforces the existing process-local provider/preview/session limiters without adding Redis. A future multi-worker/public deployment requires a shared limiting design and new verification.
+The beta web process uses **one FastAPI worker**. A dedicated PostgreSQL connection holds a session advisory lock for the lifespan; a second web worker/instance sharing this beta DB fails closed. The lock requires session-affine/direct database connectivity. Do not use a transaction-pooled proxy for it. The separate [document processing worker](document-processing-worker.md) runs local OCR and uses its own per-job claim strategy. This preserves existing process-local provider/preview/session limits.
 
 Keep the process manager at one worker and restart that worker as part of database restart/failover recovery before resuming evaluation; the advisory lock is a session-based startup guard, not an independent distributed supervisor.
 
@@ -28,6 +28,8 @@ After configuration and prior production gates are actually satisfied, the inten
 uv run alembic upgrade head
 uv run uvicorn viesett.beta:create_beta_app --factory --workers 1 --host 127.0.0.1 --port 8000 --no-access-log --no-proxy-headers
 ```
+
+Run `uv run python -m viesett.document_worker` under the same service configuration in a separate supervised process. Give it the same PostgreSQL database and private storage mount. The worker guide documents OCR packages, readiness and recovery.
 
 Serve the frontend production build and `/api` on one reviewed TLS origin. Configure request/body/time limits and private/no-store behavior at the edge; keep private objects outside static roots. Default peer-based limiting may share a bucket behind a proxy. Forward client identity only through an explicit trusted-proxy design; arbitrary forwarded headers must not bypass limits.
 

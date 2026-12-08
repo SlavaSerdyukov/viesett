@@ -6,6 +6,54 @@ import AxeBuilder from "@axe-core/playwright";
 import fixture from "../src/test-fixture.json" with { type: "json" };
 // Test-only credentials remain in worker memory, never in artifacts or storage.
 let evaluationToken: string | undefined;
+
+test("scan upload survives reload and finishes in the worker @desktop @background-ocr", async ({
+  page,
+}) => {
+  const project = path.resolve("..");
+  const scanned = execFileSync(
+    path.join(project, ".venv/bin/python"),
+    [
+      "-c",
+      "import sys; from tests.document_fixtures import image_pdf; sys.stdout.buffer.write(image_pdf(bytes([255])*4096, 64, 64))",
+    ],
+    { cwd: project, env: { ...process.env, PYTHONPATH: "src" } },
+  );
+  await page.goto("/");
+  await page
+    .getByLabel("Enter the property address")
+    .fill("Teststraat 42, 9000 Gent");
+  await page.getByRole("button", { name: "Check property" }).click();
+  await page.getByRole("button", { name: "Create buyer dossier" }).click();
+  await page.getByRole("button", { name: "Start private evaluation" }).click();
+  await page.getByRole("link", { name: "Documents", exact: true }).click();
+  await page.getByLabel("Upload property PDFs").setInputFiles({
+    name: "Synthetic scan.pdf",
+    mimeType: "application/pdf",
+    buffer: scanned,
+  });
+  await page.getByRole("checkbox").check();
+  const intake = page.waitForResponse(
+    (response) => response.url().endsWith("/document-intake") && response.ok(),
+  );
+  await page.getByRole("button", { name: "Continue", exact: true }).click();
+  expect(["QUEUED", "RUNNING"]).toContain(
+    (await (await intake).json()).documents[0].job_status,
+  );
+  await expect(
+    page.getByText("Reading document", { exact: true }),
+  ).toBeVisible();
+  await page.reload();
+  await expect(
+    page.getByText("Reading document", { exact: true }),
+  ).toBeVisible();
+  await expect(page.getByText("Analyzed", { exact: true })).toBeVisible({
+    timeout: 15_000,
+  });
+  await page.reload();
+  await expect(page.getByText("Analyzed", { exact: true })).toBeVisible();
+});
+
 async function activate(locator: Locator) {
   await locator.focus();
   await locator.press("Enter");

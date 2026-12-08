@@ -35,7 +35,12 @@ def current_evaluation_date() -> date:
 
 
 async def refresh_due_diligence(
-    db: AsyncSession, user: UUID, workspace_id: UUID, evaluation_date: date | None = None
+    db: AsyncSession,
+    user: UUID,
+    workspace_id: UUID,
+    evaluation_date: date | None = None,
+    *,
+    commit: bool = True,
 ) -> EvaluationOut:
     await owned_workspace(db, user, workspace_id, lock=True)
     if evaluation_date is None and await db.get(DemoWorkspace, workspace_id) is not None:
@@ -220,7 +225,8 @@ async def refresh_due_diligence(
         .limit(1)
     )
     if previous and previous.input_hash == digest:
-        await db.commit()
+        if commit:
+            await db.commit()
         return EvaluationOut.model_validate(previous)
     result = evaluate(context)
     run = DueDiligenceEvaluation(
@@ -279,5 +285,6 @@ async def refresh_due_diligence(
         )
         ids.append(str(row.id))
     run.finding_ids = ids
-    await db.commit()
+    if commit:
+        await db.commit()
     return EvaluationOut.model_validate(run)

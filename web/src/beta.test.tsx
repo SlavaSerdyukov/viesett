@@ -248,3 +248,20 @@ it("polls only recent processing, backs off and stops after bounded failures", (
   d.documents[0].status = "ANALYZED";
   expect(processingInterval(d, 0, now)).toBe(false);
 });
+
+it("observes an older queued job on return and stops for terminal jobs", () => {
+  const d = structuredClone(fixture);
+  const now = Date.now();
+  Object.assign(d.documents[0], {
+    status: "QUEUED",
+    job_status: "QUEUED",
+    processing_since: new Date(now - 200_000).toISOString(),
+  });
+  expect(processingInterval(d, 1, now, now - 1000)).toBe(6000);
+  expect(processingInterval(d, 0, now, now - 121_000)).toBe(false);
+  Object.assign(d.documents[0], {
+    status: "ANALYZED",
+    job_status: "SUCCEEDED",
+  });
+  expect(processingInterval(d, 0, now, now - 1000)).toBe(false);
+});

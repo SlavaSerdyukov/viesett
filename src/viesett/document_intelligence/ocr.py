@@ -3,6 +3,7 @@
 import asyncio
 import os
 import signal
+import sys
 import unicodedata
 from datetime import UTC, datetime
 from pathlib import Path
@@ -10,7 +11,7 @@ from typing import Protocol
 
 from pydantic import Field, ValidationError
 
-from viesett.core.config import Settings
+from viesett.core.config import PROJECT_ROOT, Settings
 from viesett.document_intelligence.pdf import (
     ExtractionFailure,
     PdfLimits,
@@ -18,9 +19,11 @@ from viesett.document_intelligence.pdf import (
     usable_text,
 )
 from viesett.domain.base import Schema
-from viesett.domain.intelligence import OCRProvenance, PageText, TextPage
+from viesett.domain.intelligence import OCRProvenance, PageText, PageTextState, TextPage
 
 MAX_OUTPUT_BYTES = 12 * 1024 * 1024
+PROCESSING_VERSION = "pdf-reading:2.0.0"
+RASTER_FAILURES = {"ocr_render_failed", "ocr_raster_timeout", "ocr_pixel_limit"}
 
 
 class OCRResult(Schema):
@@ -34,32 +37,27 @@ class OCRAdapter(Protocol):
     async def recognize(self, content: bytes, pages: tuple[int, ...]) -> OCRResult: ...
 
 
-class UnusableOCRText(ExtractionFailure):
-    def __init__(self, total: int, read: int, usable: int, output: OCRResult) -> None:
-        super().__init__("ocr_text_unusable")
-        self.total_pages = total
-        self.ocr_pages = read
-        self.usable_ocr_pages = usable
-        self.engine = output.engine
-        self.engine_version = output.version
-
-
 class LocalOCR:
     """Fixed CLI contract. The executable is selected by the operator, never by a request."""
 
-    def __init__(self, executable: Path) -> None:
-        self.executable = executable
+    def __init__(self, executable: Path | tuple[str, ...]) -> None:
+        self.command = (str(executable),) if isinstance(executable, Path) else executable
 
     async def recognize(self, content: bytes, pages: tuple[int, ...]) -> OCRResult:
         try:
             process = await asyncio.create_subprocess_exec(
-                str(self.executable),
+                *self.command,
                 *(str(page) for page in pages),
                 stdin=asyncio.subprocess.PIPE,
                 stdout=asyncio.subprocess.PIPE,
                 stderr=asyncio.subprocess.DEVNULL,
                 start_new_session=True,
-                env={"PATH": "/usr/bin:/bin", "LC_ALL": "C"},
+                env={
+                    "PATH": "/usr/bin:/bin",
+                    "LC_ALL": "C",
+                    "PYTHONPATH": str(PROJECT_ROOT / "src"),
+                    "OMP_THREAD_LIMIT": "1",
+                },
             )
         except OSError:
             raise ExtractionFailure("ocr_unavailable", retry=True) from None
@@ -95,6 +93,7 @@ class LocalOCR:
                     "ocr_text_limit",
                     "ocr_pixel_limit",
                     "ocr_render_failed",
+                    "ocr_unavailable",
                     "ocr_languages_unavailable",
                     "ocr_engine_failed",
                 }:
@@ -121,7 +120,7 @@ class LocalOCR:
 async def read_document(
     content: bytes, config: Settings, *, ocr: OCRAdapter | None = None
 ) -> PageText:
-    adapter = ocr or (LocalOCR(config.ocr_executable) if config.ocr_executable else None)
+    adapter = ocr or configured_ocr(config)
     limits = PdfLimits(
         config.max_upload_bytes,
         config.pdf_max_pages,
@@ -129,47 +128,104 @@ async def read_document(
         config.pdf_max_stream_bytes,
         config.pdf_timeout_seconds,
     )
-    native = await extract_isolated(content, limits, collect_poor_pages=adapter is not None)
-    needed = tuple(page.number for page in native.pages if page.needs_ocr)
-    if not needed or adapter is None:
-        return native
+    native = await extract_isolated(content, limits, collect_poor_pages=True)
+    needed = tuple(
+        page.number for page in native.pages if page.state == PageTextState.NOT_PROCESSED
+    )
+    if adapter is None or not needed:
+        return usable_or_raise(native, "ocr_required")
     if len(needed) > config.ocr_max_pages:
-        raise ExtractionFailure("ocr_page_limit")
+        return usable_or_raise(native, "ocr_page_limit")
     try:
         async with asyncio.timeout(config.ocr_timeout_seconds):
             output = await adapter.recognize(content, needed)
+        return merge_ocr(native, needed, output, limits)
     except TimeoutError:
-        raise ExtractionFailure("ocr_timeout", retry=True) from None
+        code, retry = "ocr_timeout", True
+    except ExtractionFailure as failure:
+        if failure.pages is not None:
+            raise
+        code, retry = failure.code, failure.retry
+    for page in native.pages:
+        if page.number in needed:
+            page.state, page.failure_code, page.ocr_attempted = PageTextState.FAILED, code, True
+    return usable_or_raise(native, code, retry=retry)
+
+
+def configured_ocr(config: Settings) -> OCRAdapter | None:
+    if config.ocr_executable:
+        return LocalOCR(config.ocr_executable)
+    if config.ocr_portable:
+        return LocalOCR(
+            (
+                sys.executable,
+                "-m",
+                "viesett.document_intelligence.portable_ocr",
+                str(config.ocr_tessdata_path),
+                str(config.ocr_raster_timeout_seconds),
+                str(config.ocr_max_side),
+                str(config.ocr_max_pixels),
+                str(config.ocr_max_text_bytes),
+                str(config.max_upload_bytes),
+            )
+        )
+    return None
+
+
+def usable_or_raise(pages: PageText, code: str, *, retry: bool = False) -> PageText:
+    if any(page.text for page in pages.pages):
+        return pages
+    raise ExtractionFailure(code, retry=retry, pages=pages)
+
+
+def merge_ocr(
+    native: PageText, needed: tuple[int, ...], output: OCRResult, limits: PdfLimits
+) -> PageText:
     if tuple(sorted(page.number for page in output.pages)) != needed:
         raise ExtractionFailure("ocr_output_invalid")
-    recognized = {
-        page.number: unicodedata.normalize("NFC", page.text)
-        .replace("\r\n", "\n")
-        .replace("\r", "\n")
-        .replace("\x00", "")
-        for page in output.pages
-    }
-    # Keep every usable native page and accept OCR text only after the same quality check.
-    # A remaining unreadable image page keeps the whole run in OCR_REQUIRED.
-    usable = sum(usable_text(value) for value in recognized.values())
-    if usable != len(needed):
-        raise UnusableOCRText(len(native.pages), len(needed), usable, output)
-    pages = [
-        TextPage(number=page.number, text=recognized[page.number])
-        if page.number in recognized
-        else page
-        for page in native.pages
-    ]
+    recognized = {page.number: page for page in output.pages}
+    pages = []
+    for page in native.pages:
+        candidate = recognized.get(page.number)
+        if candidate is None:
+            pages.append(page)
+            continue
+        value = unicodedata.normalize("NFC", candidate.text)
+        value = value.replace("\r\n", "\n").replace("\r", "\n").replace("\x00", "")
+        good = usable_text(value) and candidate.state != PageTextState.FAILED
+        state = (
+            PageTextState.OCR_TEXT
+            if good
+            else PageTextState.FAILED
+            if candidate.state == PageTextState.FAILED
+            else PageTextState.UNREADABLE
+        )
+        pages.append(
+            TextPage(
+                number=page.number,
+                text=value if good else "",
+                state=state,
+                ocr_attempted=True,
+                failure_code=(
+                    candidate.failure_code
+                    if candidate.failure_code in RASTER_FAILURES
+                    else "ocr_engine_failed"
+                )
+                if state == PageTextState.FAILED
+                else None,
+            )
+        )
     if sum(len(page.text) for page in pages) > limits.max_characters:
         raise ExtractionFailure("ocr_text_limit")
-    return PageText(
-        parser_version="pdf-text+ocr:1.0.0",
+    result = PageText(
+        parser_version="pdf-text+ocr:2.0.0",
         pages=pages,
         ocr=OCRProvenance(
             engine=output.engine,
             version=output.version,
             languages=output.languages,
-            pages=list(needed),
+            pages=[page.number for page in pages if page.state == PageTextState.OCR_TEXT],
             created_at=datetime.now(UTC),
         ),
     )
+    return usable_or_raise(result, "ocr_text_unusable")

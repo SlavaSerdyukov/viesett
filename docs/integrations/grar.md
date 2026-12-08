@@ -43,4 +43,6 @@ The required credit **“Bron: Digitaal Vlaanderen”** is taken from the [offic
 
 Navigation accepts fixed official hosts only. The documented `basisregisters.vlaanderen.be/api/v2/…` alias is canonicalized to `api.basisregisters.vlaanderen.be/v2/…`; it is never contacted separately with a key. Unexpected schemes, hosts, ports, credentials, fragments, encoded/dot path segments and relationship changes are rejected. Data-URI identifiers are preserved for provenance and are never followed as network navigation.
 
+On 2026-12-08 the live v2 building-unit list returned a legacy unit detail reference at `https://basisregisters.vlaanderen.be/api/v1/gebouweenheden/{objectId}`. The resolver accepts this exact reference when its ID matches the list entry. It requests unit details from the canonical v2 endpoint, then validates the returned identity and address association.
+
 If a pagination builder supplies only offset/limit, Viesett reapplies the original documented `adresobjectid` filter. A different supplied address filter is rejected. Pagination values are bounded and normalized before requesting the fixed endpoint; no unscoped list query is made.

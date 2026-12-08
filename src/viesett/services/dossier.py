@@ -6,14 +6,21 @@ from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.sql import Executable
 
-from viesett.db.intelligence_models import DocumentAnalysis
+from viesett.db.intelligence_models import DocumentAnalysis, DocumentProcessingJob
 from viesett.db.models import EvidenceItem, PropertyDocument
 from viesett.db.product_models import DemoWorkspace
 from viesett.db.property_models import PropertyResolution, PublicEnrichmentRun
 from viesett.document_intelligence.association import associate
 from viesett.document_intelligence.quality import assess_quality
 from viesett.domain.coownership import CoSnapshot
-from viesett.domain.intelligence import AnalysisKind, AssociationStatus, ExtractedField, Requirement
+from viesett.domain.intelligence import (
+    UNREADABLE_PAGE_STATES,
+    AnalysisKind,
+    AssociationStatus,
+    ExtractedField,
+    Requirement,
+)
+from viesett.domain.jobs import ACTIVE_JOB_STATES, JobStatus
 from viesett.domain.product import (
     CitationResponse,
     CompletenessResponse,
@@ -172,6 +179,15 @@ async def dossier(db: AsyncSession, user: UUID, workspace_id: UUID) -> DossierSn
         .order_by(DocumentAnalysis.document_id, DocumentAnalysis.generation.desc())
     )
     runs = {r.document_id: r for r in (await db.scalars(query)).all()}
+    jobs = {
+        job.document_id: job
+        for job in await db.scalars(
+            select(DocumentProcessingJob).where(
+                DocumentProcessingJob.workspace_id == workspace_id,
+                DocumentProcessingJob.document_id.in_([doc.id for doc in docs]),
+            )
+        )
+    }
     count = (
         await db.scalar(
             select(func.count())
@@ -289,6 +305,8 @@ async def dossier(db: AsyncSession, user: UUID, workspace_id: UUID) -> DossierSn
     summaries = []
     for d in docs:
         r = runs.get(d.id)
+        job = jobs.get(d.id)
+        active = job is not None and job.status in ACTIVE_JOB_STATES
         state = (
             "SAFETY_REVIEW"
             if d.status != "READY"
@@ -304,6 +322,14 @@ async def dossier(db: AsyncSession, user: UUID, workspace_id: UUID) -> DossierSn
             parsed = str(r.co_metadata.get("parse_status", "PARSED"))
             if parsed in {"PARTIALLY_PARSED", "UNSUPPORTED_LAYOUT", "UNPARSEABLE"}:
                 state = parsed
+        if job and active:
+            state = {
+                JobStatus.QUEUED: "QUEUED",
+                JobStatus.RUNNING: "READING",
+                JobStatus.FAILED_RETRYABLE: "RETRY_SCHEDULED",
+            }[job.status]
+        elif job and job.status == JobStatus.FAILED_TERMINAL:
+            state = "FAILED"
         assoc = (
             associate([ExtractedField.model_validate(f) for f in r.fields], prop).status
             if r
@@ -325,6 +351,10 @@ async def dossier(db: AsyncSession, user: UUID, workspace_id: UUID) -> DossierSn
                 "document.soil.attestation_date",
             }
         ]
+        unreadable = sum(
+            isinstance(page, dict) and page.get("state") in UNREADABLE_PAGE_STATES
+            for page in (r.page_readability or [] if r else [])
+        )
         quality, missing = (
             assess_quality(
                 r.effective_classification,
@@ -332,6 +362,7 @@ async def dossier(db: AsyncSession, user: UUID, workspace_id: UUID) -> DossierSn
                 {str(f.get("key")) for f in r.fields},
                 AssociationStatus(assoc),
                 str(r.co_metadata.get("parse_status")) if r.co_metadata else None,
+                unreadable_pages=unreadable,
             )
             if r and d.status == "READY"
             else (None, [])
@@ -345,7 +376,16 @@ async def dossier(db: AsyncSession, user: UUID, workspace_id: UUID) -> DossierSn
         summaries.append(
             DocumentSummaryResponse(
                 id=d.id,
-                processing_since=r.created_at if r else d.created_at,
+                processing_since=(job.started_at or job.created_at)
+                if job
+                else r.created_at
+                if r
+                else d.created_at,
+                processing_started_at=job.started_at if job else None,
+                processing_completed_at=job.completed_at if job else r.completed_at if r else None,
+                job_status=job.status if job else None,
+                page_count=r.page_count if r and r.page_count else None,
+                unreadable_pages=unreadable,
                 filename=d.original_filename,
                 kind=r.effective_classification.value if r else d.document_kind.value,
                 status=state,
@@ -358,11 +398,21 @@ async def dossier(db: AsyncSession, user: UUID, workspace_id: UUID) -> DossierSn
                 can_view=d.status == "READY",
                 can_retry=workspace.status == "ACTIVE"
                 and d.status == "READY"
+                and not active
                 and (
                     not r
                     or r.retry_eligible
                     or r.status == "OCR_REQUIRED"
                     or (r.status == "READY" and analysis_outdated(r))
+                    or (
+                        job is not None
+                        and job.failure_code
+                        in {
+                            "processing_interrupted",
+                            "processing_database_error",
+                            "processing_timeout",
+                        }
+                    )
                 ),
             )
         )
@@ -469,7 +519,10 @@ async def dossier(db: AsyncSession, user: UUID, workspace_id: UUID) -> DossierSn
         completeness=completeness(
             due.requirements,
             co,
-            in_progress=any(d.status in {"PENDING", "IN_PROGRESS"} for d in summaries),
+            in_progress=any(
+                d.status in {"PENDING", "IN_PROGRESS"} or d.job_status in ACTIVE_JOB_STATES
+                for d in summaries
+            ),
         ),
         requirements=due.requirements,
         documents=summaries,

@@ -1,19 +1,27 @@
+import asyncio
 import hashlib
 import json
-from datetime import timedelta
+from dataclasses import dataclass
+from datetime import date, timedelta
+from typing import cast
 from uuid import UUID
 
 from fastapi import HTTPException
+from pydantic import JsonValue
 from sqlalchemy import delete, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from viesett.core.config import Settings
 from viesett.db.intelligence_models import DocumentAnalysis, DocumentTextArtifact
-from viesett.db.models import EvidenceItem, ObjectDeletionTask, utcnow
+from viesett.db.models import EvidenceItem, ObjectDeletionTask, PropertyDocument, utcnow
 from viesett.document_intelligence.association import associate
-from viesett.document_intelligence.classification import CLASSIFIER_VERSION, classify
+from viesett.document_intelligence.classification import (
+    CLASSIFIER_VERSION,
+    classify,
+    require_classification_context,
+)
 from viesett.document_intelligence.extractors import VERSIONS, extract_fields
-from viesett.document_intelligence.ocr import read_document
+from viesett.document_intelligence.ocr import PROCESSING_VERSION, read_document
 from viesett.document_intelligence.pdf import ExtractionFailure
 from viesett.domain.intelligence import (
     AnalysisKind,
@@ -23,6 +31,7 @@ from viesett.domain.intelligence import (
     Association,
     Classification,
     ExtractionStatus,
+    PageText,
 )
 from viesett.domain.schemas import EvidenceCreate, SourceLocator, TypedValue
 from viesett.domain.types import (
@@ -36,6 +45,40 @@ from viesett.services.evidence import record_evidence
 from viesett.services.ownership import owned_document, owned_workspace
 from viesett.services.property_snapshot import snapshot
 from viesett.storage.private import PrivateObjectStorage
+
+
+@dataclass(frozen=True)
+class PreparedReading:
+    source_sha256: str
+    artifact_key: str
+    result: PageText | ExtractionFailure
+
+
+async def read_source(
+    document: PropertyDocument, config: Settings, storage: PrivateObjectStorage
+) -> PageText:
+    if document.size_bytes > config.max_upload_bytes:
+        raise ExtractionFailure("pdf_input_limit")
+    try:
+        content = await asyncio.to_thread(storage.read, document.storage_key)
+    except OSError:
+        raise ExtractionFailure("private_storage_unavailable", retry=True) from None
+    if (
+        len(content) != document.size_bytes
+        or hashlib.sha256(content).hexdigest() != document.sha256
+    ):
+        raise ExtractionFailure("source_integrity_failure")
+    return await read_document(content, config)
+
+
+async def refresh_analysis_results(
+    db: AsyncSession, user: UUID, workspace_id: UUID, when: date | None, *, commit: bool
+) -> None:
+    from viesett.services.coownership import refresh_if_present
+    from viesett.services.due_diligence import refresh_due_diligence
+
+    await refresh_due_diligence(db, user, workspace_id, when, commit=commit)
+    await refresh_if_present(db, user, workspace_id, when, commit=commit)
 
 
 async def analyses(
@@ -72,6 +115,19 @@ def analysis_outdated(run: DocumentAnalysis) -> bool:
     return (
         run.parser_version != VERSIONS[run.effective_classification]
         or run.automated_classification.get("classifier_version") != CLASSIFIER_VERSION
+        or run.processing_version != PROCESSING_VERSION
+    )
+
+
+def matching_analysis(
+    latest: DocumentAnalysis | None, document: PropertyDocument, request: AnalyzeRequest
+) -> bool:
+    return bool(
+        latest
+        and latest.status == ExtractionStatus.READY
+        and latest.source_sha256 == document.sha256
+        and (request.manual_kind is None or latest.manual_classification == request.manual_kind)
+        and not analysis_outdated(latest)
     )
 
 
@@ -83,15 +139,17 @@ async def analyze_document(
     request: AnalyzeRequest,
     config: Settings,
     storage: PrivateObjectStorage,
+    *,
+    prepared: PreparedReading | None = None,
 ) -> AnalysisOut:
     from viesett.domain.coownership import CO_KINDS
-    from viesett.services.coownership import refresh_if_present
-    from viesett.services.due_diligence import refresh_due_diligence
 
     workspace = await owned_workspace(db, user, workspace_id, lock=True)
     document = await owned_document(db, user, workspace_id, document_id)
     if workspace.status != WorkspaceStatus.ACTIVE or document.status != DocumentStatus.READY:
         raise HTTPException(409, "Analysis requires an active workspace and a ready document")
+    if prepared and prepared.source_sha256 != document.sha256:
+        raise HTTPException(409, "Document changed before analysis")
     previous = await analyses(db, workspace_id, document_id)
     latest = previous[0] if previous else None
     manual = (
@@ -99,18 +157,18 @@ async def analyze_document(
         if request.manual_kind is not None
         else (latest.manual_classification if latest else None)
     )
-    if (
-        latest
-        and latest.status == ExtractionStatus.READY
-        and latest.source_sha256 == document.sha256
-        and latest.manual_classification == manual
-        and not analysis_outdated(latest)
-    ):
-        await refresh_due_diligence(db, user, workspace_id, request.evaluation_date)
-        await refresh_if_present(db, user, workspace_id, request.evaluation_date)
+    if latest and matching_analysis(latest, document, request):
+        if prepared:
+            await db.execute(
+                delete(ObjectDeletionTask).where(
+                    ObjectDeletionTask.storage_key == prepared.artifact_key
+                )
+            )
+        await refresh_analysis_results(
+            db, user, workspace_id, request.evaluation_date, commit=prepared is None
+        )
         return AnalysisOut.model_validate(latest)
-    key = storage.new_key()
-    reservation = ObjectDeletionTask(storage_key=key, not_before=utcnow() + timedelta(minutes=10))
+    key = prepared.artifact_key if prepared else storage.new_key()
     run = DocumentAnalysis(
         workspace_id=workspace_id,
         document_id=document_id,
@@ -125,35 +183,33 @@ async def analyze_document(
         evidence_ids=[],
         page_count=0,
         parser_version="pdf-text:1.0.0",
+        processing_version=PROCESSING_VERSION,
         source_sha256=document.sha256,
         artifact_storage_key=key,
         failure_code=None,
         retry_eligible=True,
     )
-    db.add_all([reservation, run])
-    await db.commit()
-    # Reacquire and revalidate after the durable reservation. Keep this bounded
-    # transaction locked through processing/storage so deletion cannot race it.
-    workspace = await owned_workspace(db, user, workspace_id, lock=True)
-    document = await owned_document(db, user, workspace_id, document_id)
-    current = await analyses(db, workspace_id, document_id)
-    if current[0].id != run.id or workspace.status != WorkspaceStatus.ACTIVE:
-        run.status = ExtractionStatus.FAILED
-        run.failure_code = "superseded_or_archived"
-        run.retry_eligible = True
-        run.completed_at = utcnow()
+    db.add(run)
+    if prepared is None:
+        db.add(ObjectDeletionTask(storage_key=key, not_before=utcnow() + timedelta(minutes=10)))
         await db.commit()
-        return AnalysisOut.model_validate(run)
+        workspace = await owned_workspace(db, user, workspace_id, lock=True)
+        document = await owned_document(db, user, workspace_id, document_id)
+        current = await analyses(db, workspace_id, document_id)
+        if current[0].id != run.id or workspace.status != WorkspaceStatus.ACTIVE:
+            run.status = ExtractionStatus.FAILED
+            run.failure_code = "superseded_or_archived"
+            run.retry_eligible = True
+            run.completed_at = utcnow()
+            await db.commit()
+            return AnalysisOut.model_validate(run)
     try:
-        content = storage.read(document.storage_key)
-        if (
-            len(content) != document.size_bytes
-            or hashlib.sha256(content).hexdigest() != document.sha256
-        ):
-            raise ExtractionFailure("source_integrity_failure")
-        pages = await read_document(content, config)
+        pages = prepared.result if prepared else await read_source(document, config, storage)
+        if isinstance(pages, ExtractionFailure):
+            raise pages
         prediction = classify(pages)
         kind = manual if manual is not None else prediction.predicted_kind
+        require_classification_context(pages, kind)
         if kind in CO_KINDS:
             from viesett.coownership.extraction import extract_co
 
@@ -167,6 +223,9 @@ async def analyze_document(
         run.parser_version = VERSIONS[kind]
         run.association = association.model_dump(mode="json")
         run.page_count = len(pages.pages)
+        run.page_readability = cast(
+            list[JsonValue], [page.model_dump(mode="json") for page in pages.readings()]
+        )
         run.fields = [f.model_dump(mode="json") for f in fields]
         # M4 keeps normalized cited facts instead of a second full-text copy of
         # attendance lists or disputes. Offsets refer to the original PDF parse.
@@ -184,6 +243,7 @@ async def analyze_document(
             if kind in CO_KINDS
             else pages.model_dump_json().encode()
         )
+        storage.put(key, artifact)
         db.add(
             DocumentTextArtifact(
                 document_id=document_id,
@@ -197,7 +257,6 @@ async def analyze_document(
             )
         )
         await db.flush()
-        storage.put(key, artifact)
         prior = list(
             (
                 await db.scalars(
@@ -270,11 +329,18 @@ async def analyze_document(
             else ExtractionStatus.FAILED
         )
         run.failure_code = failure.code
+        if failure.pages is not None:
+            run.page_count = len(failure.pages.pages)
+            run.page_readability = cast(
+                list[JsonValue],
+                [page.model_dump(mode="json") for page in failure.pages.readings()],
+            )
         run.retry_eligible = failure.retry
         run.fields = []
         # The durable reservation handles failed writes/cleanup without logging.
     run.completed_at = utcnow()
     await db.flush()
-    await refresh_due_diligence(db, user, workspace_id, request.evaluation_date)
-    await refresh_if_present(db, user, workspace_id, request.evaluation_date)
+    await refresh_analysis_results(
+        db, user, workspace_id, request.evaluation_date, commit=prepared is None
+    )
     return AnalysisOut.model_validate(run)

@@ -3,7 +3,7 @@
 from io import BytesIO
 
 from pypdf import PdfWriter
-from pypdf.generic import DecodedStreamObject, DictionaryObject, NameObject
+from pypdf.generic import DecodedStreamObject, DictionaryObject, NameObject, NumberObject
 
 from viesett.domain.intelligence import AnalysisKind
 
@@ -71,6 +71,39 @@ def text_pdf(*pages: str, compress: bool = False, encrypted: bool = False) -> by
             page.compress_content_streams()
     if encrypted:
         writer.encrypt("synthetic-test-password")
+    output = BytesIO()
+    writer.write(output)
+    return output.getvalue()
+
+
+def image_pdf(pixels: bytes, width: int, height: int, *, rotation: int = 0) -> bytes:
+    """Image-only PDF with a single grayscale image and no text layer."""
+    writer = PdfWriter()
+    page = writer.add_blank_page(width=width / 2, height=height / 2)
+    if rotation:
+        page.rotate(rotation)
+    raster = DecodedStreamObject()
+    raster.set_data(pixels)
+    raster.update(
+        {
+            NameObject("/Type"): NameObject("/XObject"),
+            NameObject("/Subtype"): NameObject("/Image"),
+            NameObject("/ColorSpace"): NameObject("/DeviceGray"),
+            NameObject("/Width"): NumberObject(width),
+            NameObject("/Height"): NumberObject(height),
+            NameObject("/BitsPerComponent"): NumberObject(8),
+        }
+    )
+    page[NameObject("/Resources")] = DictionaryObject(
+        {
+            NameObject("/XObject"): DictionaryObject(
+                {NameObject("/Scan"): writer._add_object(raster.flate_encode())}
+            )
+        }
+    )
+    contents = DecodedStreamObject()
+    contents.set_data(f"q {width / 2} 0 0 {height / 2} 0 0 cm /Scan Do Q".encode())
+    page[NameObject("/Contents")] = writer._add_object(contents)
     output = BytesIO()
     writer.write(output)
     return output.getvalue()

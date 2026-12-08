@@ -14,14 +14,21 @@ from pydantic import Field, JsonValue
 from viesett.coownership.extraction import extract_co
 from viesett.core.config import PROJECT_ROOT, Settings
 from viesett.document_intelligence.association import associate
-from viesett.document_intelligence.classification import classify
+from viesett.document_intelligence.classification import classify, require_classification_context
 from viesett.document_intelligence.extractors import extract_fields
-from viesett.document_intelligence.ocr import UnusableOCRText, read_document
+from viesett.document_intelligence.ocr import read_document
 from viesett.document_intelligence.pdf import ExtractionFailure
 from viesett.document_intelligence.quality import assess_quality
 from viesett.domain.base import Schema
 from viesett.domain.coownership import CO_KINDS
-from viesett.domain.intelligence import AnalysisKind, AssociationStatus, ExtractionStatus
+from viesett.domain.intelligence import (
+    UNREADABLE_PAGE_STATES,
+    AnalysisKind,
+    AssociationStatus,
+    ExtractionStatus,
+    PageText,
+    PageTextState,
+)
 from viesett.domain.property import PropertySnapshot
 from viesett.rules.engine import DocumentInput, Fact, RuleContext, evaluate
 
@@ -60,6 +67,19 @@ def read_bounded(path: Path, maximum: int) -> bytes:
     if len(content) > maximum:
         raise ValueError("Corpus input exceeds limit")
     return content
+
+
+def page_coverage(pages: PageText) -> dict[str, JsonValue]:
+    return {
+        "pages": len(pages.pages),
+        "usable_pages": sum(bool(page.text) for page in pages.pages),
+        "unreadable_pages": sum(page.state in UNREADABLE_PAGE_STATES for page in pages.pages),
+        "blank_pages": sum(page.state == PageTextState.BLANK for page in pages.pages),
+        "ocr_pages": sum(page.ocr_attempted for page in pages.pages),
+        "usable_ocr_pages": len(pages.ocr.pages) if pages.ocr else 0,
+        "ocr_engine": pages.ocr.engine if pages.ocr else None,
+        "ocr_version": pages.ocr.version if pages.ocr else None,
+    }
 
 
 async def evaluate_corpus(
@@ -109,6 +129,7 @@ async def evaluate_corpus(
             pages = await read_document(content, config)
             prediction = classify(pages)
             kind = prediction.predicted_kind
+            require_classification_context(pages, kind)
             counts["classification_success"] += kind == entry.expected_family
             status = "PARSED"
             if kind in CO_KINDS:
@@ -132,16 +153,14 @@ async def evaluate_corpus(
                 found,
                 association or AssociationStatus.UNVERIFIED,
                 status if kind in CO_KINDS else None,
+                unreadable_pages=sum(page.state in UNREADABLE_PAGE_STATES for page in pages.pages),
             )
             details.append(
                 {
                     "document_number": number,
                     "kind": kind.value,
                     "language_label": entry.language,
-                    "pages": len(pages.pages),
-                    "ocr_pages": len(pages.ocr.pages) if pages.ocr else 0,
-                    "ocr_engine": pages.ocr.engine if pages.ocr else None,
-                    "ocr_version": pages.ocr.version if pages.ocr else None,
+                    **page_coverage(pages),
                     "quality": quality.value if quality else None,
                     "fields": cast(list[JsonValue], sorted(found)),
                     "expected_field_presence": {
@@ -173,14 +192,8 @@ async def evaluate_corpus(
                 "quality": "OCR_REQUIRED" if needs_ocr else "FAILED",
                 "reason": failure.code,
             }
-            if isinstance(failure, UnusableOCRText):
-                detail.update(
-                    pages=failure.total_pages,
-                    ocr_pages=failure.ocr_pages,
-                    usable_ocr_pages=failure.usable_ocr_pages,
-                    ocr_engine=failure.engine,
-                    ocr_version=failure.engine_version,
-                )
+            if failure.pages is not None:
+                detail.update(page_coverage(failure.pages))
             details.append(detail)
     if anchor:
         parcels = frozenset(p.capakey for p in anchor.parcels) if not anchor.stale else frozenset()

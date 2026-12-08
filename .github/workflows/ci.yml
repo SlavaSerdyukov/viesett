@@ -70,7 +70,15 @@ jobs:
       - run: uv run alembic upgrade head
       - run: uv run python scripts/verify_m6_upgrade.py cleanup
       - run: uv run alembic downgrade da321bc669fb
+      - run: uv run alembic upgrade f83201349a10
+      - run: uv run python scripts/verify_m71_upgrade.py seed
       - run: uv run alembic upgrade head
+      - run: uv run python scripts/verify_m71_upgrade.py verify
+      - run: uv run python scripts/verify_m71_upgrade.py guard
+      - run: uv run alembic downgrade f83201349a10
+      - run: uv run python scripts/verify_m71_upgrade.py verify
+      - run: uv run alembic upgrade head
+      - run: uv run python scripts/verify_m71_upgrade.py cleanup
       - run: uv run alembic downgrade base
       - run: uv run alembic upgrade head
       - run: uv run alembic check
@@ -90,5 +98,17 @@ jobs:
       - run: npx playwright install --with-deps chromium firefox webkit
         working-directory: web
       # Use separate app processes so the groups do not share the session limiter.
-      - run: npm --prefix web run e2e -- --project desktop --project tablet --project mobile
+      - run: npm --prefix web run e2e -- --project desktop --project tablet --project mobile --grep-invert @background-ocr
       - run: npm --prefix web run e2e -- --project firefox --project webkit
+      - run: npm --prefix web run e2e -- --project desktop --grep @background-ocr
+  portable-ocr:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+        with:
+          version: "0.13.7"
+          python-version: "3.12"
+      - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends tesseract-ocr-nld tesseract-ocr-fra
+      - run: uv sync --frozen --no-dev --group ocr
+      - run: VIESETT_OCR_PORTABLE=true PYTHONPATH=src:. uv run --no-sync python scripts/verify_portable_ocr.py

@@ -185,7 +185,14 @@ class GrarClient:
                     parcel=family == "percelen",
                 )
                 expected = f"/v2/{family}/{item_id}"
-                if self.http.safe_path(string_value(item.get("detail"))) != expected:
+                detail = string_value(item.get("detail"))
+                # The v2 unit list can still advertise this exact v1 reference.
+                # Unit lookups use the validated object ID on the canonical v2 API.
+                legacy_unit_reference = (
+                    family == "gebouweenheden"
+                    and detail == f"https://basisregisters.vlaanderen.be/api/v1/{family}/{item_id}"
+                )
+                if not legacy_unit_reference and self.http.safe_path(detail) != expected:
                     raise SourceError("invalid_detail_navigation", invalid=True)
                 ids.add(item_id)
                 if len(ids) > 100:

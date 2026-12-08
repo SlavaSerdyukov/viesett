@@ -80,6 +80,38 @@ async def test_relation_pagination_preserves_every_parcel(
 
 
 @pytest.mark.parametrize(
+    ("reference", "expected_status"),
+    [
+        ("https://basisregisters.vlaanderen.be/api/v1/gebouweenheden/10", "RESOLVED"),
+        (
+            "https://basisregisters.vlaanderen.be/api/v1/gebouweenheden/11",
+            "INVALID_SOURCE_RESPONSE",
+        ),
+        ("https://other.example/api/v1/gebouweenheden/10", "INVALID_SOURCE_RESPONSE"),
+    ],
+)
+async def test_legacy_unit_detail_reference_uses_the_canonical_v2_request(
+    reference: str, expected_status: str
+) -> None:
+    service = OfficialFixtureService()
+    service.payload_by_path["/v2/gebouweenheden"] = {
+        "gebouweenheden": [{"identificator": {"objectId": "10"}, "detail": reference}],
+    }
+    async with OfficialHttpClient.grar(
+        Settings(source_min_interval=0), transport=httpx.MockTransport(service.handler)
+    ) as http:
+        result = await GrarClient(http).resolve(ResolutionRequest(query="Synthetic 42"))
+
+    assert result.status == expected_status
+    expected_requests = int(expected_status == "RESOLVED")
+    assert service.counts["/v2/gebouweenheden/10"] == expected_requests
+    assert all(
+        request.url.host == "api.basisregisters.vlaanderen.be" for request in service.requests
+    )
+    assert all(request.url.path.startswith("/v2/") for request in service.requests)
+
+
+@pytest.mark.parametrize(
     "next_link",
     [
         "/v2/percelen?adresobjectid=1",

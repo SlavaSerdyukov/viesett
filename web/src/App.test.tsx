@@ -275,8 +275,8 @@ it("represents OCR required honestly and retains keep/delete choice", async () =
   const d = data();
   d.documents[0].status = "OCR_REQUIRED";
   await page("documents", d);
-  expect(screen.getByText(/appears to be scanned/)).toBeVisible();
-  expect(screen.getByText(/keep the document or delete it/)).toBeVisible();
+  expect(screen.getByText("Needs OCR review")).toBeVisible();
+  expect(screen.getByText(/could not read enough text/)).toBeVisible();
 });
 it("uses the existing manual classification path for an unknown document", async () => {
   const d = data();
@@ -324,7 +324,7 @@ it("shows upload work while the real orchestration request is pending", async ()
   await userEvent.click(await screen.findByRole("checkbox"));
   await userEvent.click(screen.getByRole("button", { name: "Continue" }));
   expect(
-    await screen.findByText("Uploading, checking & reading documents…"),
+    await screen.findByText("Uploading and checking documents…"),
   ).toBeVisible();
   await act(async () => finish(data()));
   expect(api.upload).toHaveBeenCalled();
@@ -491,4 +491,55 @@ it("shows weak extraction and unconfirmed association even after processing comp
     ),
   ).toBeVisible();
   expect(screen.getByRole("button", { name: "Retry reading" })).toBeVisible();
+});
+
+it.each([
+  ["QUEUED", "QUEUED", "Queued for analysis"],
+  ["READING", "RUNNING", "Reading document"],
+] as const)(
+  "restores a %s job on a fresh page",
+  async (status, jobStatus, label) => {
+    const d = data();
+    Object.assign(d.documents[0], {
+      status,
+      job_status: jobStatus,
+      extraction_quality: null,
+      can_retry: false,
+    });
+    await page("documents", d);
+    expect(screen.getByText(label, { exact: true })).toBeVisible();
+    expect(screen.getByText(/You can leave this page/)).toBeVisible();
+    expect(screen.queryByRole("button", { name: "Retry reading" })).toBeNull();
+  },
+);
+
+it("shows unreadable page counts on a completed partial result", async () => {
+  const d = data();
+  Object.assign(d.documents[0], {
+    job_status: "SUCCEEDED",
+    extraction_quality: "PARTIAL",
+    page_count: 7,
+    unreadable_pages: 2,
+  });
+  await page("documents", d);
+  expect(screen.getByText("Partially analyzed")).toBeVisible();
+  expect(
+    screen.getByText(/2 of 7 pages could not be read reliably/),
+  ).toBeVisible();
+});
+
+it("shows an unsupported result after successful background execution", async () => {
+  const d = data();
+  Object.assign(d.documents[0], {
+    kind: "UNKNOWN",
+    status: "UNKNOWN",
+    job_status: "SUCCEEDED",
+    extraction_quality: "UNSUPPORTED",
+    can_retry: false,
+  });
+  await page("documents", d);
+  expect(
+    screen.getByText("Unsupported document", { exact: true }),
+  ).toBeVisible();
+  expect(screen.queryByRole("button", { name: "Retry reading" })).toBeNull();
 });

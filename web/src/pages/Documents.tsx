@@ -19,6 +19,7 @@ import type {
 } from "../contracts";
 import { date, documentReadingStatus, kind } from "../copy";
 import { Requirements } from "../Requirements";
+import { activeDocumentJob } from "../polling";
 export function Documents({
   data,
   maxBytes,
@@ -113,7 +114,7 @@ export function Documents({
         <Upload size={29} />
         <strong>
           {busy
-            ? "Uploading, checking & reading documents…"
+            ? "Uploading and checking documents…"
             : "Drop property documents here"}
         </strong>
         <span>
@@ -132,7 +133,7 @@ export function Documents({
           }}
         />
       </label>
-      {busy && <Busy>Updating the dossier after document analysis…</Busy>}
+      {busy && <Busy>Updating documents…</Busy>}
       <ErrorMessage error={error} />
       <section className="panel">
         <div className="section-heading">
@@ -197,14 +198,24 @@ export function Documents({
               {!!d.missing_fields?.length && (
                 <p>Could not read: {d.missing_fields.join(", ")}.</p>
               )}
+              {activeDocumentJob(d.job_status) && (
+                <p>You can leave this page while Viesett reads the document.</p>
+              )}
+              {d.unreadable_pages > 0 &&
+                d.page_count &&
+                !activeDocumentJob(d.job_status) && (
+                  <p>
+                    {d.unreadable_pages} of {d.page_count} pages could not be
+                    read reliably. Important information may still be missing.
+                  </p>
+                )}
               {d.summary.map((s) => (
                 <p key={s}>{s}</p>
               ))}
               {d.status === "OCR_REQUIRED" && (
                 <p>
-                  This PDF appears to be scanned or has an unreadable text
-                  layer. OCR has not produced usable text for every required
-                  page. You can keep the document or delete it.
+                  Viesett could not read enough text to identify or extract
+                  reliable information from this PDF.
                 </p>
               )}
               {d.status === "UNKNOWN" && (

@@ -26,6 +26,8 @@ export VIESETT_SOURCE_RETRY_BASE=0
 .venv/bin/uvicorn viesett.demo:create_demo_app --factory --host 127.0.0.1 --port 8000 --no-access-log
 ```
 
+Start `.venv/bin/python -m viesett.document_worker` in a separate terminal with the same database, storage and `PYTHONPATH` values. Browse the sample dossier immediately. Ordinary uploads show their durable processing state until the worker finishes. [Worker setup](../private-beta/document-processing-worker.md)
+
 In another terminal, `npm --prefix web run dev -- --port 5173`. Vite proxies `/api` to the local FastAPI process. Open `http://127.0.0.1:5173`, choose “Explore a sample dossier”, start a private evaluation session and review/confirm the upload attestation/notice for synthetic documents. The sample contains EPC E, electrical non-conformity, missing soil information, co-ownership, approved roof works, €6,000 proportional remaining-basis estimate and questions. No live government service is contacted in this mode.
 
 The interactive demo searches a finite fictional catalog: **Teststraat 42, 9000 Gent** and **Teststraat 42 bus 1, 9000 Gent**. The second address resolves to a different private unit. A broad `Teststraat` query offers both choices; unrelated addresses show “Address not in the demo,” rather than returning the first sample. This is not a live address search or a new address parser. Late responses from a previous query cannot replace the latest result.

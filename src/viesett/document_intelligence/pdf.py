@@ -11,14 +11,15 @@ from pypdf import PdfReader, overwrite_configuration
 from pypdf.errors import LimitReachedError
 
 from viesett.core.config import PROJECT_ROOT
-from viesett.domain.intelligence import PageText, TextPage
+from viesett.domain.intelligence import PageText, PageTextState, TextPage
 
 
 class ExtractionFailure(Exception):
-    def __init__(self, code: str, *, retry: bool = False) -> None:
+    def __init__(self, code: str, *, retry: bool = False, pages: PageText | None = None) -> None:
         super().__init__(code)
         self.code = code
         self.retry = retry
+        self.pages = pages
 
 
 @dataclass(frozen=True)
@@ -61,22 +62,28 @@ def extract_text(
         total = 0
         for number, page in enumerate(reader.pages, 1):
             stream = page.get_contents()
-            if stream is not None and len(stream.get_data()) > limits.max_stream_bytes:
+            commands = stream.get_data() if stream is not None else b""
+            if len(commands) > limits.max_stream_bytes:
                 raise ExtractionFailure("pdf_stream_limit")
             text = unicodedata.normalize("NFC", page.extract_text() or "").replace("\r\n", "\n")
             text = text.replace("\r", "\n").replace("\x00", "")
             total += len(text)
             if total > limits.max_characters:
                 raise ExtractionFailure("pdf_text_limit")
-            # A tiny header over a scan is not a usable text layer. Mixed scans
-            # also require OCR; never call a partial extraction complete.
-            poor = not usable_text(text) and bool(page.get("/Resources") or text.strip())
-            if poor and not collect_poor_pages:
+            if usable_text(text):
+                pages.append(TextPage(number=number, text=text))
+            elif not commands.strip() and not text.strip() and not page.get("/Annots"):
+                pages.append(TextPage(number=number, text="", state=PageTextState.BLANK))
+            elif collect_poor_pages:
+                pages.append(TextPage(number=number, text="", state=PageTextState.NOT_PROCESSED))
+            else:
                 raise ExtractionFailure("ocr_required")
-            pages.append(TextPage(number=number, text="" if poor else text, needs_ocr=poor))
-        if not any(p.needs_ocr or usable_text(p.text) for p in pages):
+        if not collect_poor_pages and not any(p.text for p in pages):
             raise ExtractionFailure("ocr_required")
-        return PageText(pages=pages)
+        return PageText(
+            parser_version="pdf-text:2.0.0" if collect_poor_pages else "pdf-text:1.0.0",
+            pages=pages,
+        )
     except ExtractionFailure:
         raise
     except LimitReachedError:
@@ -131,5 +138,11 @@ async def extract_isolated(
         raise ExtractionFailure("parser_output_invalid", retry=True) from None
     finally:
         if process.returncode is None:
-            process.kill()
+            try:
+                process.kill()
+            except ProcessLookupError:
+                pass
+            assert process.stdout is not None
+            while await process.stdout.read(65536):
+                pass
             await process.wait()

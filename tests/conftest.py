@@ -39,6 +39,7 @@ def settings(tmp_path: Path) -> Settings:
         database_url=SecretStr(database),
         storage_root=tmp_path,
         allow_development_safety=True,
+        document_background_processing=False,
         max_upload_bytes=1024,
         max_request_bytes=2048,
     )

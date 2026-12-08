@@ -9,6 +9,7 @@ from viesett.domain.intelligence import AnalyzeRequest
 from viesett.domain.property import ResolutionRequest
 from viesett.domain.types import DocumentKind
 from viesett.services.document_analysis import analyze_document
+from viesett.services.document_jobs import enqueue
 from viesett.services.documents import upload_document
 from viesett.services.property_resolution import resolve_property
 from viesett.services.public_enrichment import refresh_enrichment
@@ -36,7 +37,10 @@ async def intake(
     filename: str,
     media: str,
     context: Runtime,
+    *,
+    inline_demo: bool = False,
 ) -> UUID:
+    background = context.settings.document_background_processing and not inline_demo
     document, _ = await upload_document(
         db,
         user,
@@ -48,11 +52,19 @@ async def intake(
         context.settings.max_upload_bytes,
         context.storage,
         context.pipeline,
+        defer_commit=background,
     )
-    if document.status == "READY":
-        await analyze_document(
-            db, user, wid, document.id, AnalyzeRequest(), context.settings, context.storage
+    if document.status == "READY" and background:
+        await enqueue(db, user, wid, document.id, AnalyzeRequest(), explicit=False)
+    elif document.status == "READY":
+        settings = context.settings.model_copy(
+            update={"ocr_executable": None, "ocr_portable": False}
         )
+        await analyze_document(
+            db, user, wid, document.id, AnalyzeRequest(), settings, context.storage
+        )
+    elif background:
+        await db.commit()
     return document.id
 
 
@@ -78,7 +90,9 @@ async def seed_demo(db: AsyncSession, user: UUID, context: Runtime) -> UUID:
                 "EPC exemption = false; ground transfer = true.\n"
                 "DEMO: renovation exemption = false; inherited renovation obligation = false.\n"
             )
-        await intake(db, user, wid, text_pdf(text), filename, "application/pdf", context)
+        await intake(
+            db, user, wid, text_pdf(text), filename, "application/pdf", context, inline_demo=True
+        )
     # Fictional explicit transaction facts, never asserted as real official data.
     epc = await db.scalar(
         __import__("sqlalchemy")

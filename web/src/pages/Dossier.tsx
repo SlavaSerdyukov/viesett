@@ -27,7 +27,7 @@ import { PreviewCard } from "./Start";
 import type { PreviewResponse } from "../contracts";
 import { PrintDossier } from "./Print";
 import { NotaryHandoff } from "./Notary";
-import { processingInterval } from "../polling";
+import { activeDocumentJob, processingInterval } from "../polling";
 import { DeleteDossier } from "../DeleteDossier";
 const sections = [
   ["overview", "Overview", House],
@@ -43,6 +43,7 @@ export function DossierPage({ maxBytes }: { maxBytes: number }) {
     client = useQueryClient(),
     access = useAccess();
   const failures = useRef(0);
+  const observation = useRef({ id, started: 0 });
   const q = useQuery({
     queryKey: ["dossier", id],
     queryFn: async () => {
@@ -56,8 +57,21 @@ export function DossierPage({ maxBytes }: { maxBytes: number }) {
       }
     },
     refetchIntervalInBackground: false,
-    refetchInterval: (query) =>
-      processingInterval(query.state.data, failures.current),
+    refetchInterval: (query) => {
+      const active = query.state.data?.documents.some((d) =>
+        activeDocumentJob(d.job_status),
+      );
+      if (!active || observation.current.id !== id)
+        observation.current = { id, started: 0 };
+      if (active && !observation.current.started)
+        observation.current.started = Date.now();
+      return processingInterval(
+        query.state.data,
+        failures.current,
+        Date.now(),
+        observation.current.started,
+      );
+    },
   });
   useLayoutEffect(() => {
     if (!q.data?.workspace.id) return;

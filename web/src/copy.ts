@@ -25,8 +25,11 @@ export const statusLabels: Record<string, string> = {
   NOT_RESOLVED: "Property not yet confirmed",
   ANALYZED: "Analyzed",
   UNKNOWN: "Unknown document",
-  OCR_REQUIRED: "Needs OCR",
+  OCR_REQUIRED: "Needs OCR review",
   FAILED: "Processing failed",
+  QUEUED: "Queued for analysis",
+  READING: "Reading document",
+  RETRY_SCHEDULED: "Reading will retry",
   PENDING: "Waiting",
   IN_PROGRESS: "Analyzing",
   NOT_ANALYZED: "Not analyzed",
@@ -75,7 +78,8 @@ export function label(code: string) {
   return statusLabels[code] ?? code.toLowerCase().replaceAll("_", " ");
 }
 export function documentReadingStatus(status: string, quality?: string | null) {
-  if (status === "ANALYZED" && quality === "COMPLETE") return "Analyzed";
+  if (["QUEUED", "READING", "RETRY_SCHEDULED", "FAILED"].includes(status))
+    return label(status);
   if (quality === "PARTIAL") return "Partially analyzed";
   if (quality === "MINIMAL") return "Limited information read";
   if (quality === "UNSUPPORTED") return "Unsupported document";

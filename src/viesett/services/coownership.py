@@ -36,7 +36,12 @@ from viesett.services.property_snapshot import snapshot
 
 
 async def refresh_coownership(
-    db: AsyncSession, user: UUID, workspace_id: UUID, evaluation_date: date | None = None
+    db: AsyncSession,
+    user: UUID,
+    workspace_id: UUID,
+    evaluation_date: date | None = None,
+    *,
+    commit: bool = True,
 ) -> CoSnapshot:
     await owned_workspace(db, user, workspace_id, lock=True)
     if evaluation_date is None and await db.get(DemoWorkspace, workspace_id) is not None:
@@ -148,7 +153,8 @@ async def refresh_coownership(
         .limit(1)
     )
     if previous and previous.input_hash == fingerprint:
-        await db.commit()
+        if commit:
+            await db.commit()
         return CoSnapshot.model_validate(previous.result)
     result = evaluate(
         CrossDocumentContext(workspace_id, when, property, tuple(documents)), fingerprint
@@ -240,12 +246,18 @@ async def refresh_coownership(
             ),
         )
     row.result = result.model_dump(mode="json")
-    await db.commit()
+    if commit:
+        await db.commit()
     return result
 
 
 async def refresh_if_present(
-    db: AsyncSession, user: UUID, workspace_id: UUID, evaluation_date: date | None = None
+    db: AsyncSession,
+    user: UUID,
+    workspace_id: UUID,
+    evaluation_date: date | None = None,
+    *,
+    commit: bool = True,
 ) -> CoSnapshot | None:
     exists = await db.scalar(
         select(DocumentAnalysis.id)
@@ -262,5 +274,5 @@ async def refresh_if_present(
             .limit(1)
         )
     if exists is not None:
-        return await refresh_coownership(db, user, workspace_id, evaluation_date)
+        return await refresh_coownership(db, user, workspace_id, evaluation_date, commit=commit)
     return None

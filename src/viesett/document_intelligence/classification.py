@@ -1,7 +1,13 @@
 import re
 
 from viesett.document_intelligence.layouts import is_waterinfo_report
-from viesett.domain.intelligence import AnalysisKind, Classification, PageText
+from viesett.document_intelligence.pdf import ExtractionFailure
+from viesett.domain.intelligence import (
+    UNREADABLE_PAGE_STATES,
+    AnalysisKind,
+    Classification,
+    PageText,
+)
 
 SIGNALS: dict[AnalysisKind, tuple[tuple[str, str, float], ...]] = {
     AnalysisKind.EPC: (
@@ -25,14 +31,33 @@ SIGNALS: dict[AnalysisKind, tuple[tuple[str, str, float], ...]] = {
         ("soil_fields", r"grondeninformatieregister|kadastrale gegevens|CaPaKey", 0.2),
     ),
 }
-CLASSIFIER_VERSION = "signals:2.1.0"
+CLASSIFIER_VERSION = "signals:2.2.0"
+
+
+def require_classification_context(pages: PageText, kind: AnalysisKind) -> None:
+    # A missing cover with only a short readable fragment is insufficient to
+    # decide whether a document is unsupported. Strong typed signals still win.
+    if (
+        kind == AnalysisKind.UNKNOWN
+        and pages.pages
+        and pages.pages[0].state in UNREADABLE_PAGE_STATES
+        and sum(len(page.text.strip()) for page in pages.pages) < 160
+    ):
+        raise ExtractionFailure("ocr_insufficient_context", pages=pages)
 
 
 def classify(pages: PageText) -> Classification:
     from viesett.coownership.extraction import HEADINGS, heading_pattern
 
     # Character-limited pages; no filename, upstream metadata or AI signal.
-    text = "\n".join(page.text for page in pages.pages[:3])
+    incomplete = any(page.state in UNREADABLE_PAGE_STATES for page in pages.pages)
+    readable = (
+        [page.text for page in pages.pages if page.text]
+        if incomplete
+        else [page.text for page in pages.pages]
+    )
+    text = "\n".join(readable[:3])
+    supporting_text = "\n".join(readable) if incomplete else text
     scored = []
     for kind in HEADINGS:
         heading = bool(re.search(heading_pattern(kind), text))
@@ -57,8 +82,8 @@ def classify(pages: PageText) -> Classification:
     for kind, definitions in SIGNALS.items():
         matches = [
             (name, weight)
-            for name, pattern, weight in definitions
-            if re.search(pattern, text, re.I)
+            for index, (name, pattern, weight) in enumerate(definitions)
+            if re.search(pattern, text if index == 0 else supporting_text, re.I)
         ]
         scored.append((sum(weight for _, weight in matches), kind, [name for name, _ in matches]))
     scored.sort(reverse=True)

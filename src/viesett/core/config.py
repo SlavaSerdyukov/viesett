@@ -65,18 +65,33 @@ class Settings(BaseSettings):
     pdf_max_characters: int = Field(default=500_000, ge=100, le=2_000_000)
     pdf_max_stream_bytes: int = Field(default=4 * 1024 * 1024, ge=1024, le=16 * 1024 * 1024)
     pdf_timeout_seconds: float = Field(default=8, gt=0, le=15)
+    document_background_processing: bool = True
+    document_job_timeout_seconds: float = Field(default=110, gt=0, le=180)
     ocr_executable: Path | None = None
+    ocr_portable: bool = False
+    ocr_tessdata_path: Path = Path("/usr/share/tesseract-ocr/5/tessdata")
     ocr_max_pages: int = Field(default=30, ge=1, le=40)
-    ocr_timeout_seconds: float = Field(default=18, gt=0, le=80)
+    ocr_timeout_seconds: float = Field(default=75, gt=0, le=120)
+    ocr_raster_timeout_seconds: float = Field(default=5, gt=0, le=10)
+    ocr_max_side: int = Field(default=2400, ge=256, le=3000)
+    ocr_max_pixels: int = Field(default=5_760_000, ge=65_536, le=9_000_000)
+    ocr_max_text_bytes: int = Field(default=2_000_000, ge=1024, le=2_000_000)
 
     @model_validator(mode="after")
     def validate_safety(self) -> "Settings":
         if self.ocr_executable is not None and not self.ocr_executable.is_absolute():
             raise ValueError("An absolute path to the configured local OCR worker is required")
-        if self.ocr_executable and (
-            self.pdf_timeout_seconds + self.ocr_timeout_seconds + 2 >= self.request_timeout_seconds
+        if self.ocr_executable and self.ocr_portable:
+            raise ValueError("Choose one local OCR adapter")
+        if self.ocr_portable and not self.ocr_tessdata_path.is_absolute():
+            raise ValueError("An absolute path to the local language data is required")
+        if (self.ocr_executable or self.ocr_portable) and (
+            self.pdf_timeout_seconds + self.ocr_timeout_seconds + 2
+            >= self.document_job_timeout_seconds
         ):
-            raise ValueError("The request budget must cover PDF reading and local OCR")
+            raise ValueError("The job budget must cover PDF reading and local OCR")
+        if self.environment == "production" and not self.document_background_processing:
+            raise ValueError("Production requires background document processing")
         if not self.database_url.get_secret_value().startswith("postgresql+asyncpg://"):
             raise ValueError("PostgreSQL with asyncpg is required")
         if self.max_request_bytes < self.max_upload_bytes:

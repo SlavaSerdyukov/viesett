@@ -307,7 +307,12 @@
         "OTHER_CO_OWNERSHIP_DOCUMENT"
       ],
       "extraction_quality": null,
-      "missing_fields": []
+      "missing_fields": [],
+      "processing_started_at": null,
+      "processing_completed_at": null,
+      "job_status": null,
+      "page_count": null,
+      "unreadable_pages": 0
     },
     {
       "id": "23ea9085-ee61-4550-83dc-878916bc2118",
@@ -340,7 +345,12 @@
         "OTHER_CO_OWNERSHIP_DOCUMENT"
       ],
       "extraction_quality": null,
-      "missing_fields": []
+      "missing_fields": [],
+      "processing_started_at": null,
+      "processing_completed_at": null,
+      "job_status": null,
+      "page_count": null,
+      "unreadable_pages": 0
     },
     {
       "id": "126a4705-b2ec-4284-b95f-e7f700f39c99",
@@ -373,7 +383,12 @@
         "OTHER_CO_OWNERSHIP_DOCUMENT"
       ],
       "extraction_quality": null,
-      "missing_fields": []
+      "missing_fields": [],
+      "processing_started_at": null,
+      "processing_completed_at": null,
+      "job_status": null,
+      "page_count": null,
+      "unreadable_pages": 0
     },
     {
       "id": "708c7510-12e2-47ad-bbe5-3abde3998bc6",
@@ -406,7 +421,12 @@
         "OTHER_CO_OWNERSHIP_DOCUMENT"
       ],
       "extraction_quality": null,
-      "missing_fields": []
+      "missing_fields": [],
+      "processing_started_at": null,
+      "processing_completed_at": null,
+      "job_status": null,
+      "page_count": null,
+      "unreadable_pages": 0
     },
     {
       "id": "1d15c85a-b974-4764-9a93-2f10997b928d",
@@ -439,7 +459,12 @@
         "OTHER_CO_OWNERSHIP_DOCUMENT"
       ],
       "extraction_quality": null,
-      "missing_fields": []
+      "missing_fields": [],
+      "processing_started_at": null,
+      "processing_completed_at": null,
+      "job_status": null,
+      "page_count": null,
+      "unreadable_pages": 0
     }
   ],
   "findings": [
