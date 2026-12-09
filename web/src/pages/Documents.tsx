@@ -181,11 +181,13 @@ export function Documents({
               <div className="status-row">
                 <Badge
                   status={
-                    d.extraction_quality === "PARTIAL"
-                      ? "PARTIAL"
-                      : d.extraction_quality === "MINIMAL"
-                        ? "REVIEW"
-                        : d.status
+                    d.status === "PROCESSING_FAILED"
+                      ? "FAILED"
+                      : d.extraction_quality === "PARTIAL"
+                        ? "PARTIAL"
+                        : d.extraction_quality === "MINIMAL"
+                          ? "REVIEW"
+                          : d.status
                   }
                   text={documentReadingStatus(d.status, d.extraction_quality)}
                 />
@@ -198,6 +200,12 @@ export function Documents({
                 <p>Could not read: {d.missing_fields.join(", ")}.</p>
               )}
               {d.association_note && <p>{d.association_note}</p>}
+              {d.status === "PROCESSING_FAILED" &&
+                d.extraction_quality === "PARTIAL" && (
+                  <p>
+                    Partially analyzed. Information already read is available.
+                  </p>
+                )}
               {d.next_action && <p>{d.next_action}</p>}
               {activeDocumentJob(d.job_status) && (
                 <p>You can leave this page while Viesett reads the document.</p>
@@ -206,8 +214,11 @@ export function Documents({
                 d.page_count &&
                 !activeDocumentJob(d.job_status) && (
                   <p>
-                    {d.unreadable_pages} of {d.page_count} pages could not be
-                    read reliably. Important information may still be missing.
+                    {d.unreadable_pages} of {d.page_count} pages could not be{" "}
+                    {d.status === "PROCESSING_FAILED"
+                      ? "processed"
+                      : "read reliably"}
+                    . Important information may still be missing.
                   </p>
                 )}
               {d.summary.map((s) => (

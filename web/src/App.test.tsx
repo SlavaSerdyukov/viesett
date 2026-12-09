@@ -531,6 +531,29 @@ it("shows unreadable page counts on a completed partial result", async () => {
   ).toBeVisible();
 });
 
+it("keeps a partial result visible after an operational interruption", async () => {
+  const d = data();
+  Object.assign(d.documents[0], {
+    status: "PROCESSING_FAILED",
+    job_status: "FAILED_TERMINAL",
+    extraction_quality: "PARTIAL",
+    page_count: 7,
+    unreadable_pages: 2,
+    next_action: "Try reading the document again.",
+    can_retry: true,
+  });
+  await page("documents", d);
+  expect(screen.getByText("Processing could not be completed")).toBeVisible();
+  expect(
+    screen.getByText(
+      "Partially analyzed. Information already read is available.",
+    ),
+  ).toBeVisible();
+  expect(screen.getByText("Try reading the document again.")).toBeVisible();
+  expect(screen.getByRole("button", { name: "Retry reading" })).toBeVisible();
+  expect(screen.queryByText("Needs OCR review")).not.toBeInTheDocument();
+});
+
 it("shows an unsupported result after successful background execution", async () => {
   const d = data();
   Object.assign(d.documents[0], {

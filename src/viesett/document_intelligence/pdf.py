@@ -88,6 +88,8 @@ def extract_text(
         raise
     except LimitReachedError:
         raise ExtractionFailure("pdf_stream_limit") from None
+    except MemoryError:
+        raise ExtractionFailure("parser_resource_exhausted", retry=True) from None
     except Exception:
         raise ExtractionFailure("malformed_pdf") from None
 
@@ -126,9 +128,12 @@ async def extract_isolated(
                 "ocr_required",
                 "encrypted_pdf",
                 "malformed_pdf",
+                "parser_resource_exhausted",
             }:
                 code = "parser_process_failed"
-            raise ExtractionFailure(code, retry=code == "parser_process_failed")
+            raise ExtractionFailure(
+                code, retry=code in {"parser_process_failed", "parser_resource_exhausted"}
+            )
         if len(output) > limits.max_characters * 12 + limits.max_pages * 100 + 1024:
             raise ExtractionFailure("pdf_text_limit")
         return PageText.model_validate_json(output)

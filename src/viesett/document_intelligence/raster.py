@@ -71,6 +71,9 @@ def main() -> None:
     except ExtractionFailure as failure:
         print(failure.code, end="")
         raise SystemExit(1) from None
+    except MemoryError:
+        print("ocr_resource_exhausted", end="")
+        raise SystemExit(1) from None
     except Exception:
         print("ocr_render_failed", end="")
         raise SystemExit(1) from None

@@ -21,7 +21,12 @@ from viesett.document_intelligence.classification import (
     require_classification_context,
 )
 from viesett.document_intelligence.extractors import VERSIONS, extract_fields
-from viesett.document_intelligence.ocr import PROCESSING_VERSION, read_document
+from viesett.document_intelligence.ocr import (
+    PROCESSING_VERSION,
+    operational_ocr_failure,
+    operational_ocr_reason,
+    read_document,
+)
 from viesett.document_intelligence.pdf import ExtractionFailure
 from viesett.domain.intelligence import (
     AnalysisKind,
@@ -33,6 +38,7 @@ from viesett.domain.intelligence import (
     ExtractionStatus,
     PageText,
 )
+from viesett.domain.jobs import OPERATIONAL_FAILURES
 from viesett.domain.schemas import EvidenceCreate, SourceLocator, TypedValue
 from viesett.domain.types import (
     Authority,
@@ -52,6 +58,7 @@ class PreparedReading:
     source_sha256: str
     artifact_key: str
     result: PageText | ExtractionFailure
+    force: bool = False
 
 
 async def read_source(
@@ -119,6 +126,18 @@ def analysis_outdated(run: DocumentAnalysis) -> bool:
     )
 
 
+def analysis_operational_reason(run: DocumentAnalysis) -> str | None:
+    if run.failure_code in OPERATIONAL_FAILURES:
+        return run.failure_code
+    return operational_ocr_reason(
+        {
+            code
+            for page in run.page_readability or []
+            if isinstance(page, dict) and isinstance(code := page.get("failure_code"), str)
+        }
+    )
+
+
 def matching_analysis(
     latest: DocumentAnalysis | None, document: PropertyDocument, request: AnalyzeRequest
 ) -> bool:
@@ -128,6 +147,7 @@ def matching_analysis(
         and latest.source_sha256 == document.sha256
         and (request.manual_kind is None or latest.manual_classification == request.manual_kind)
         and not analysis_outdated(latest)
+        and analysis_operational_reason(latest) is None
     )
 
 
@@ -157,7 +177,11 @@ async def analyze_document(
         if request.manual_kind is not None
         else (latest.manual_classification if latest else None)
     )
-    if latest and matching_analysis(latest, document, request):
+    if (
+        latest
+        and not (prepared and prepared.force)
+        and matching_analysis(latest, document, request)
+    ):
         if prepared:
             await db.execute(
                 delete(ObjectDeletionTask).where(
@@ -203,10 +227,14 @@ async def analyze_document(
             run.completed_at = utcnow()
             await db.commit()
             return AnalysisOut.model_validate(run)
+    interruption = None
     try:
         pages = prepared.result if prepared else await read_source(document, config, storage)
         if isinstance(pages, ExtractionFailure):
             raise pages
+        issue = operational_ocr_failure(pages)
+        if issue:
+            interruption = ExtractionFailure(issue.code, retry=issue.retry, pages=pages)
         prediction = classify(pages)
         kind = manual if manual is not None else prediction.predicted_kind
         require_classification_context(pages, kind)
@@ -315,7 +343,8 @@ async def analyze_document(
         run.evidence_ids = ids
         document.document_kind = DocumentKind(kind.value)
         run.status = ExtractionStatus.READY
-        run.retry_eligible = False
+        run.failure_code = interruption.code if interruption else None
+        run.retry_eligible = interruption.retry if interruption else False
         await db.execute(delete(ObjectDeletionTask).where(ObjectDeletionTask.storage_key == key))
     except (ExtractionFailure, OSError) as error:
         failure = (
@@ -323,9 +352,14 @@ async def analyze_document(
             if isinstance(error, ExtractionFailure)
             else ExtractionFailure("private_storage_unavailable", retry=True)
         )
+        if interruption and failure.code == "ocr_insufficient_context":
+            failure = interruption
+        operational = failure.code in OPERATIONAL_FAILURES
+        if prepared and latest and latest.status == ExtractionStatus.READY and operational:
+            raise failure from None
         run.status = (
             ExtractionStatus.OCR_REQUIRED
-            if failure.code.startswith("ocr_")
+            if failure.code.startswith("ocr_") and not operational
             else ExtractionStatus.FAILED
         )
         run.failure_code = failure.code

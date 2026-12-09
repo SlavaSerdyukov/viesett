@@ -8,6 +8,7 @@ import sys
 from pathlib import Path
 from typing import NoReturn
 
+from viesett.document_intelligence.process_health import ocr_interruption, oom_kill_count
 from viesett.domain.intelligence import PageTextState, TextPage
 
 LANGUAGES = ["nld", "fra"]
@@ -21,6 +22,7 @@ def fail(code: str) -> NoReturn:
 def render_page(
     content: bytes, number: int, seconds: float, side: str, pixels: str, max_input: str
 ) -> tuple[bytes, str | None]:
+    oom_before = oom_kill_count()
     try:
         child = subprocess.run(
             [
@@ -41,10 +43,13 @@ def render_page(
         )
     except subprocess.TimeoutExpired:
         return b"", "ocr_raster_timeout"
+    if child.returncode < 0:
+        return b"", ocr_interruption(child.returncode, oom_before)
     if child.returncode:
-        return b"", (
-            "ocr_pixel_limit" if child.stdout == b"ocr_pixel_limit" else "ocr_render_failed"
-        )
+        for reason in ("ocr_pixel_limit", "ocr_resource_exhausted"):
+            if child.stdout == reason.encode():
+                return b"", reason
+        return b"", "ocr_render_failed"
     return child.stdout, None
 
 
@@ -73,7 +78,7 @@ def main() -> None:
     pages = []
     derived_bytes = 0
     with PyTessBaseAPI(path=root, lang="+".join(LANGUAGES), oem=1) as api:
-        for number in numbers:
+        for index, number in enumerate(numbers):
             raster, failure = render_page(content, number, float(seconds), side, pixels, max_input)
             if failure:
                 pages.append(
@@ -81,6 +86,17 @@ def main() -> None:
                         number=number, text="", state=PageTextState.FAILED, failure_code=failure
                     )
                 )
+                if failure in {"ocr_resource_exhausted", "ocr_process_interrupted"}:
+                    pages.extend(
+                        TextPage(
+                            number=skipped,
+                            text="",
+                            state=PageTextState.NOT_PROCESSED,
+                            failure_code=failure,
+                        )
+                        for skipped in numbers[index + 1 :]
+                    )
+                    break
                 continue
             with Image.open(io.BytesIO(raster), formats=["PNG"]) as image:
                 if max(image.size) > int(side) or image.width * image.height > int(pixels):
@@ -91,6 +107,8 @@ def main() -> None:
                 lines = []
                 if iterator is not None:
                     for line in iterate_level(iterator, RIL.TEXTLINE):
+                        if line.Empty(RIL.TEXTLINE):
+                            continue
                         value = line.GetUTF8Text(RIL.TEXTLINE)
                         if value and line.Confidence(RIL.TEXTLINE) >= 75:
                             lines.append(value.strip())
@@ -117,5 +135,7 @@ if __name__ == "__main__":
         main()
     except ImportError:
         fail("ocr_unavailable")
+    except MemoryError:
+        fail("ocr_resource_exhausted")
     except Exception:
         fail("ocr_engine_failed")

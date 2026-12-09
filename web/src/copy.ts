@@ -27,9 +27,10 @@ export const statusLabels: Record<string, string> = {
   UNKNOWN: "Unknown document",
   OCR_REQUIRED: "Needs OCR review",
   FAILED: "Processing failed",
+  PROCESSING_FAILED: "Processing could not be completed",
   QUEUED: "Queued for analysis",
   READING: "Reading document",
-  RETRY_SCHEDULED: "Reading will retry",
+  RETRY_SCHEDULED: "Processing temporarily interrupted. Retrying.",
   PENDING: "Waiting",
   IN_PROGRESS: "Analyzing",
   NOT_ANALYZED: "Not analyzed",
@@ -87,7 +88,15 @@ export function associationLabel(code: string) {
   return states[code] ?? label(code);
 }
 export function documentReadingStatus(status: string, quality?: string | null) {
-  if (["QUEUED", "READING", "RETRY_SCHEDULED", "FAILED"].includes(status))
+  if (
+    [
+      "QUEUED",
+      "READING",
+      "RETRY_SCHEDULED",
+      "FAILED",
+      "PROCESSING_FAILED",
+    ].includes(status)
+  )
     return label(status);
   if (quality === "PARTIAL") return "Partially analyzed";
   if (quality === "MINIMAL") return "Limited information read";

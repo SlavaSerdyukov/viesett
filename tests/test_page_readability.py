@@ -1,4 +1,8 @@
+import asyncio
+import signal
+import sys
 from io import BytesIO
+from pathlib import Path
 
 import pytest
 from pypdf import PdfReader, PdfWriter
@@ -8,8 +12,9 @@ from tests.test_m7_documents import DoubleOCR
 from viesett.core.config import Settings
 from viesett.document_intelligence.classification import classify, require_classification_context
 from viesett.document_intelligence.extractors import extract_fields
-from viesett.document_intelligence.ocr import OCRResult, read_document
+from viesett.document_intelligence.ocr import LocalOCR, OCRResult, read_document
 from viesett.document_intelligence.pdf import ExtractionFailure
+from viesett.document_intelligence.process_health import ocr_interruption
 from viesett.document_intelligence.quality import assess_quality
 from viesett.domain.intelligence import (
     AnalysisKind,
@@ -115,3 +120,84 @@ async def test_unreadable_cover_needs_context_for_unsupported_decision(settings:
     assert assess_quality(
         kind, ExtractionStatus.READY, set(), AssociationStatus.UNVERIFIED, unreadable_pages=1
     ) == (ExtractionQuality.UNSUPPORTED, [])
+
+
+@pytest.mark.parametrize(
+    "signal_number,before,after,reason",
+    [
+        (signal.SIGKILL, None, 2, "ocr_process_interrupted"),
+        (signal.SIGKILL, 2, 2, "ocr_process_interrupted"),
+        (signal.SIGKILL, 1, 2, "ocr_resource_exhausted"),
+        (signal.SIGTERM, 1, 2, "ocr_process_interrupted"),
+    ],
+)
+def test_ocr_process_signal_requires_runtime_evidence_for_oom(
+    monkeypatch: pytest.MonkeyPatch,
+    signal_number: int,
+    before: int | None,
+    after: int,
+    reason: str,
+) -> None:
+    monkeypatch.setattr(
+        "viesett.document_intelligence.process_health.oom_kill_count", lambda: after
+    )
+    assert ocr_interruption(-signal_number, before) == reason
+
+
+async def test_cancellation_cleans_ocr_group_even_if_leader_has_exited(tmp_path: Path) -> None:
+    ready = tmp_path / "child-started"
+    process = LocalOCR(
+        (
+            sys.executable,
+            "-c",
+            "import pathlib, subprocess, sys; "
+            "subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(20)']); "
+            "pathlib.Path(sys.argv[1]).touch()",
+            str(ready),
+        )
+    )
+    task = asyncio.create_task(process.recognize(b"synthetic", (1,)))
+    try:
+        async with asyncio.timeout(3):
+            while not ready.exists():  # noqa: ASYNC110 - the external process owns the sentinel
+                await asyncio.sleep(0.01)
+    finally:
+        task.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await asyncio.wait_for(task, 3)
+
+
+async def test_ocr_resource_shortage_preserves_pages_already_read(settings: Settings) -> None:
+    class Interrupted:
+        async def recognize(self, _content: bytes, pages: tuple[int, ...]) -> OCRResult:
+            assert pages == (1, 2, 3)
+            return OCRResult(
+                engine="fixture",
+                version="1",
+                languages=["nld"],
+                pages=[
+                    TextPage(number=1, text=ELECTRICAL),
+                    TextPage(
+                        number=2,
+                        text="",
+                        state=PageTextState.FAILED,
+                        failure_code="ocr_resource_exhausted",
+                    ),
+                    TextPage(
+                        number=3,
+                        text="",
+                        state=PageTextState.NOT_PROCESSED,
+                        failure_code="ocr_resource_exhausted",
+                    ),
+                ],
+            )
+
+    reading = await read_document(
+        text_pdf("scan", "scan", "scan"),
+        settings.model_copy(update={"max_upload_bytes": 100_000}),
+        ocr=Interrupted(),
+    )
+    assert reading.ocr and reading.ocr.pages == [1]
+    assert reading.pages[1].failure_code == "ocr_resource_exhausted"
+    assert reading.pages[2].state == PageTextState.NOT_PROCESSED
+    assert not reading.pages[2].ocr_attempted

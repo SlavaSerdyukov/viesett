@@ -13,6 +13,8 @@ from typing import NoReturn
 from PIL import Image  # type: ignore[import-not-found]
 from tesserocr import RIL, PyTessBaseAPI, iterate_level, tesseract_version  # type: ignore[import-not-found]
 
+from viesett.document_intelligence.process_health import ocr_interruption, oom_kill_count
+
 MAX_BYTES = 50 * 1024 * 1024
 MAX_PIXELS = 5_760_000
 
@@ -47,22 +49,44 @@ def main() -> None:
     pages = []
     text_bytes = 0
     with PyTessBaseAPI(path=str(args.tessdata), lang="+".join(languages), oem=1) as api:
-        for page in args.pages:
-            raster = subprocess.run(
-                [str(args.rasterizer), str(page)],
-                input=content,
-                stdout=subprocess.PIPE,
-                stderr=subprocess.DEVNULL,
-                timeout=5,
-                env={"PATH": os.defpath},
-                check=False,
-            )
-            if raster.returncode:
-                fail(
-                    "ocr_pixel_limit"
-                    if raster.stdout == b"ocr_pixel_limit"
-                    else "ocr_render_failed"
+        for index, page in enumerate(args.pages):
+            oom_before = oom_kill_count()
+            failure = None
+            try:
+                raster = subprocess.run(
+                    [str(args.rasterizer), str(page)],
+                    input=content,
+                    stdout=subprocess.PIPE,
+                    stderr=subprocess.DEVNULL,
+                    timeout=5,
+                    env={"PATH": os.defpath},
+                    check=False,
                 )
+            except subprocess.TimeoutExpired:
+                failure = "ocr_raster_timeout"
+            else:
+                if raster.returncode < 0:
+                    failure = ocr_interruption(raster.returncode, oom_before)
+                elif raster.returncode:
+                    fail(
+                        "ocr_pixel_limit"
+                        if raster.stdout == b"ocr_pixel_limit"
+                        else "ocr_render_failed"
+                    )
+            if failure:
+                pages.append(
+                    {"number": page, "text": "", "state": "FAILED", "failure_code": failure}
+                )
+                pages.extend(
+                    {
+                        "number": number,
+                        "text": "",
+                        "state": "NOT_PROCESSED",
+                        "failure_code": failure,
+                    }
+                    for number in args.pages[index + 1 :]
+                )
+                break
             with Image.open(io.BytesIO(raster.stdout), formats=["PNG"]) as image:
                 if max(image.size) > 2400 or image.width * image.height > MAX_PIXELS:
                     fail("ocr_pixel_limit")
@@ -73,6 +97,8 @@ def main() -> None:
                 lines = []
                 if iterator is not None:
                     for line in iterate_level(iterator, level):
+                        if line.Empty(level):
+                            continue
                         value = line.GetUTF8Text(level)
                         if value and line.Confidence(level) >= 75:
                             lines.append(value.strip())
@@ -97,5 +123,7 @@ def main() -> None:
 if __name__ == "__main__":
     try:
         main()
+    except MemoryError:
+        fail("ocr_resource_exhausted")
     except Exception:
         fail("ocr_engine_failed")

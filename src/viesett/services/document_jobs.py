@@ -7,7 +7,12 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from viesett.db.intelligence_models import DocumentProcessingJob
 from viesett.domain.intelligence import AnalysisOut, AnalyzeRequest
-from viesett.domain.jobs import ACTIVE_JOB_STATES, DocumentJobResponse, JobStatus
+from viesett.domain.jobs import (
+    ACTIVE_JOB_STATES,
+    OPERATIONAL_FAILURES,
+    DocumentJobResponse,
+    JobStatus,
+)
 from viesett.domain.types import DocumentStatus, WorkspaceStatus
 from viesett.services.document_analysis import analyses, matching_analysis, refresh_analysis_results
 from viesett.services.ownership import owned_document, owned_workspace
@@ -47,7 +52,8 @@ async def enqueue(
         return DocumentJobResponse.model_validate(current)
     runs = await analyses(db, workspace_id, document_id)
     latest = runs[0] if runs else None
-    if latest and matching_analysis(latest, document, request):
+    operational_retry = bool(explicit and current and current.failure_code in OPERATIONAL_FAILURES)
+    if latest and not operational_retry and matching_analysis(latest, document, request):
         if explicit and request.evaluation_date is not None:
             await refresh_analysis_results(
                 db, user, workspace_id, request.evaluation_date, commit=False

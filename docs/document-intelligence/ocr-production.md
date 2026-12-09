@@ -33,6 +33,10 @@ Linux images and the private-beta template select PDFium. For local setup, insta
 
 The portable renderer rejects page dimensions above 20,000 PDF points and checks rounded pixel dimensions before allocation. The child process group can be killed at deadline. The OCR transport caps JSON at 12 MiB. The merged stream remains subject to existing PDF upload, page, decompressed-stream and character limits. The legacy CoreGraphics adapter keeps its own fixed raster caps. A short HTTP request deadline can coexist with a longer job deadline.
 
+The reader records `ocr_timeout`, `ocr_process_interrupted` or `ocr_resource_exhausted` for operational interruptions. Explicit allocation failure and a killed child accompanied by an increase in the bounded worker cgroup's local OOM-kill counter are evidence of resource exhaustion. An unexplained process signal remains a process interruption, including on hosts without cgroup metrics. The worker stops the raster pass on either outcome and marks remaining pages as skipped. Native text and OCR output already delivered by the adapter remain available. A killed or timed-out adapter cannot return text it had yet to send.
+
+An empty result from a completed recognition pass remains a text-quality outcome. Known rendering and pixel-policy failures retain their own reasons. Operational failures that exhaust retries are visible as processing failures even when some pages produced useful information. [Private-beta worker settings and retry behavior](../private-beta/document-processing-worker.md)
+
 To check the real engine using a synthetic image-only PDF:
 
 ```sh

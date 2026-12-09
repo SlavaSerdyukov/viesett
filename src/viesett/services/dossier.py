@@ -21,7 +21,7 @@ from viesett.domain.intelligence import (
     ExtractedField,
     Requirement,
 )
-from viesett.domain.jobs import ACTIVE_JOB_STATES, JobStatus
+from viesett.domain.jobs import ACTIVE_JOB_STATES, OPERATIONAL_FAILURES, JobStatus
 from viesett.domain.product import (
     CitationResponse,
     CompletenessResponse,
@@ -44,7 +44,7 @@ from viesett.services.buyer_presentation import (
 )
 from viesett.services.buyer_questions import TEMPLATES, epc_request, request
 from viesett.services.coownership import refresh_if_present
-from viesett.services.document_analysis import analysis_outdated
+from viesett.services.document_analysis import analysis_operational_reason, analysis_outdated
 from viesett.services.due_diligence import refresh_due_diligence
 from viesett.services.evidence import list_findings
 from viesett.services.ownership import owned_workspace
@@ -328,6 +328,10 @@ async def dossier(db: AsyncSession, user: UUID, workspace_id: UUID) -> DossierSn
         r = runs.get(d.id)
         job = jobs.get(d.id)
         active = job is not None and job.status in ACTIVE_JOB_STATES
+        operational = bool(
+            (job and job.failure_code in OPERATIONAL_FAILURES)
+            or (r and analysis_operational_reason(r))
+        )
         state = (
             "SAFETY_REVIEW"
             if d.status != "READY"
@@ -349,6 +353,8 @@ async def dossier(db: AsyncSession, user: UUID, workspace_id: UUID) -> DossierSn
                 JobStatus.RUNNING: "READING",
                 JobStatus.FAILED_RETRYABLE: "RETRY_SCHEDULED",
             }[job.status]
+        elif operational:
+            state = "PROCESSING_FAILED"
         elif job and job.status == JobStatus.FAILED_TERMINAL:
             state = "FAILED"
         match_details = (
@@ -446,15 +452,7 @@ async def dossier(db: AsyncSession, user: UUID, workspace_id: UUID) -> DossierSn
                     or r.retry_eligible
                     or r.status == "OCR_REQUIRED"
                     or (r.status == "READY" and analysis_outdated(r))
-                    or (
-                        job is not None
-                        and job.failure_code
-                        in {
-                            "processing_interrupted",
-                            "processing_database_error",
-                            "processing_timeout",
-                        }
-                    )
+                    or (operational)
                 ),
             )
         )
@@ -562,7 +560,10 @@ async def dossier(db: AsyncSession, user: UUID, workspace_id: UUID) -> DossierSn
     supported_epcs = [
         d
         for d in summaries
-        if d.kind == "EPC" and d.id not in superseded and d.status == "ANALYZED"
+        if d.kind == "EPC"
+        and d.id not in superseded
+        and (analysis := runs.get(d.id)) is not None
+        and analysis.status == "READY"
     ]
     if not any(d.association == "MATCHED" and not d.missing_fields for d in supported_epcs):
         for document in supported_epcs:

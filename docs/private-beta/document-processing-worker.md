@@ -18,11 +18,27 @@ docker compose exec document-worker python -m viesett.document_worker --status
 
 Keep the beta web process at one worker under its existing connection guard. Start one supervised document worker per environment and supervise both for restart after database or host interruption. Each busy document worker holds a dedicated PostgreSQL transaction for an advisory guard during reading, with separate short transactions for claiming, heartbeat and publishing. Allow its connection and idle-in-transaction limits to cover the configured job deadline plus shutdown. The database and shared storage must be available to both processes. Deployment continues to require the existing reviewed scanner, processor and production settings.
 
+## Private-beta starting profile
+
+| Worker setting | Value |
+| --- | --- |
+| Document worker processes / jobs per worker | 1 / 1 |
+| CPU allocation | 1 vCPU |
+| Worker memory limit | 1 GiB |
+| `VIESETT_PDF_TIMEOUT_SECONDS` | 15 seconds |
+| `VIESETT_OCR_TIMEOUT_SECONDS` | 75 seconds |
+| `VIESETT_DOCUMENT_JOB_TIMEOUT_SECONDS` | 110 seconds |
+
+Compose applies the CPU and memory limits to the document worker service. For other supervisors, set equivalent limits on the worker and its children. The private-beta environment template supplies the deadline values. The API and database need their own resources. Native parser CPU, byte, page and stream limits and OCR pixel and text limits still apply. The test and unconfigured application defaults retain their existing eight-second native deadline. The measured profile is a starting point for private beta. Validate queue delay, memory and failures in the intended environment before relying on its capacity.
+
 ## Queue behavior
 
 - One current job row per document. Explicit rereading replaces a terminal row when processing is eligible. Compatible duplicates reuse an active job. An incompatible manual change while reading returns HTTP 409.
 - Claims use `FOR UPDATE SKIP LOCKED`. The advisory guard serializes live work on the same job. A heartbeat every ten seconds keeps the claim current. After 45 seconds without one, a worker can reclaim it if the connection guard is free. The attempt number fences stale publication.
-- Retryable interruption, worker resource/storage failures and selected transient database errors can be attempted up to three times. Backoff between processing failures is three seconds per prior attempt. Unreadable/OCR-insufficient content, unsupported layouts and fixed PDF limits are terminal workflow results. A successful job may yield MINIMAL, PARTIAL, UNSUPPORTED or OCR_REQUIRED.
+- Three claims per job include the initial attempt and at most two retries. The first and second failures wait three and six seconds respectively. Queue waiting is outside the whole-job execution budget. Explicit rereading can open a new job after the earlier one finishes.
+- Native and OCR timeouts, an expired execution deadline, worker interruption, resource/storage failures and selected transient database errors can retry when the source is eligible. PostgreSQL statement timeout or server-side cancellation (`57014`), serialization conflict, deadlock, unavailable lock and verified connection loss can retry. Constraint, programming and schema errors end the job. The failed transaction is rolled back before retry scheduling in a fresh session. If the database cannot store the transition, the lease recovery path takes over.
+- After a timeout, the worker waits for the cancelled reading, subprocess cleanup and transaction exit while retaining the claim guard. The publishing transaction rechecks the fence. An exhausted infrastructure failure retains its safe reason and a terminal job state. Genuine unreadable text, unsupported layouts and configured PDF bounds retain their document outcomes. A successfully completed workflow may still yield MINIMAL, PARTIAL, UNSUPPORTED or OCR_REQUIRED.
+- An interrupted mixed-page read can deliver usable fields and citations while the job awaits another attempt. Repeated technical failures preserve the current usable generation. A later successful reading supersedes evidence through the normal publication transaction. Partial results from actual document or layout limits do not trigger recovery retries.
 - Publication checks the owner, active workspace, READY document, original file hash and current claim again. Analysis, evidence, derived evaluations and job completion commit together. Document/workspace/account deletion cascades queue rows. A running reader stops when it loses the claim or reaches its bound, and the final transaction also rejects removed sources.
 - Original and derived files use the existing private storage service. OCR rasters are ephemeral. File publication uses a durable cleanup reservation, with the existing `viesett purge` operation responsible for abandoned reservations. Schedule it according to the existing deletion runbook.
 

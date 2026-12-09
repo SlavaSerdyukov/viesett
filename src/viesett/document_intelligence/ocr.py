@@ -18,12 +18,23 @@ from viesett.document_intelligence.pdf import (
     extract_isolated,
     usable_text,
 )
+from viesett.document_intelligence.process_health import ocr_interruption, oom_kill_count
 from viesett.domain.base import Schema
 from viesett.domain.intelligence import OCRProvenance, PageText, PageTextState, TextPage
+from viesett.domain.jobs import OCR_OPERATIONAL_FAILURES
 
 MAX_OUTPUT_BYTES = 12 * 1024 * 1024
 PROCESSING_VERSION = "pdf-reading:2.0.0"
-RASTER_FAILURES = {"ocr_render_failed", "ocr_raster_timeout", "ocr_pixel_limit"}
+RASTER_FAILURES = {"ocr_render_failed", "ocr_pixel_limit", *OCR_OPERATIONAL_FAILURES}
+
+
+def operational_ocr_reason(codes: set[str | None]) -> str | None:
+    return next((code for code in OCR_OPERATIONAL_FAILURES if code in codes), None)
+
+
+def operational_ocr_failure(pages: PageText) -> ExtractionFailure | None:
+    reason = operational_ocr_reason({page.failure_code for page in pages.pages})
+    return ExtractionFailure(reason, retry=OCR_OPERATIONAL_FAILURES[reason]) if reason else None
 
 
 class OCRResult(Schema):
@@ -44,6 +55,7 @@ class LocalOCR:
         self.command = (str(executable),) if isinstance(executable, Path) else executable
 
     async def recognize(self, content: bytes, pages: tuple[int, ...]) -> OCRResult:
+        oom_before = await asyncio.to_thread(oom_kill_count)
         try:
             process = await asyncio.create_subprocess_exec(
                 *self.command,
@@ -83,22 +95,27 @@ class LocalOCR:
             return bytes(output)
 
         sender = asyncio.create_task(send())
+        exited = False
         try:
             output = await receive()
             await sender
-            if await process.wait() != 0:
+            returncode = await process.wait()
+            # A signalled adapter can leave a raster child in its group.
+            exited = returncode >= 0
+            if returncode < 0:
+                reason = ocr_interruption(returncode, oom_before)
+                raise ExtractionFailure(reason, retry=OCR_OPERATIONAL_FAILURES[reason])
+            if returncode:
                 code = output.decode("ascii", errors="ignore")
                 if code not in {
                     "ocr_page_limit",
                     "ocr_text_limit",
                     "ocr_pixel_limit",
                     "ocr_render_failed",
-                    "ocr_unavailable",
-                    "ocr_languages_unavailable",
-                    "ocr_engine_failed",
+                    *OCR_OPERATIONAL_FAILURES,
                 }:
                     code = "ocr_engine_failed"
-                raise ExtractionFailure(code, retry=code == "ocr_engine_failed")
+                raise ExtractionFailure(code, retry=OCR_OPERATIONAL_FAILURES.get(code, False))
             try:
                 return OCRResult.model_validate_json(output)
             except ValidationError:
@@ -106,7 +123,7 @@ class LocalOCR:
         finally:
             sender.cancel()
             await asyncio.gather(sender, return_exceptions=True)
-            if process.returncode is None:
+            if not exited:
                 try:
                     os.killpg(process.pid, signal.SIGKILL)
                 except ProcessLookupError:
@@ -192,12 +209,15 @@ def merge_ocr(
             continue
         value = unicodedata.normalize("NFC", candidate.text)
         value = value.replace("\r\n", "\n").replace("\r", "\n").replace("\x00", "")
-        good = usable_text(value) and candidate.state != PageTextState.FAILED
+        good = usable_text(value) and candidate.state not in {
+            PageTextState.FAILED,
+            PageTextState.NOT_PROCESSED,
+        }
         state = (
             PageTextState.OCR_TEXT
             if good
-            else PageTextState.FAILED
-            if candidate.state == PageTextState.FAILED
+            else candidate.state
+            if candidate.state in {PageTextState.FAILED, PageTextState.NOT_PROCESSED}
             else PageTextState.UNREADABLE
         )
         pages.append(
@@ -205,13 +225,13 @@ def merge_ocr(
                 number=page.number,
                 text=value if good else "",
                 state=state,
-                ocr_attempted=True,
+                ocr_attempted=state != PageTextState.NOT_PROCESSED,
                 failure_code=(
                     candidate.failure_code
                     if candidate.failure_code in RASTER_FAILURES
                     else "ocr_engine_failed"
                 )
-                if state == PageTextState.FAILED
+                if state in {PageTextState.FAILED, PageTextState.NOT_PROCESSED}
                 else None,
             )
         )
@@ -228,4 +248,12 @@ def merge_ocr(
             created_at=datetime.now(UTC),
         ),
     )
-    return usable_or_raise(result, "ocr_text_unusable")
+    failure = operational_ocr_failure(result)
+    if failure:
+        return usable_or_raise(result, failure.code, retry=failure.retry)
+    codes = {page.failure_code for page in pages}
+    reason = next(
+        (code for code in ("ocr_pixel_limit", "ocr_render_failed") if code in codes),
+        "ocr_text_unusable",
+    )
+    return usable_or_raise(result, reason)

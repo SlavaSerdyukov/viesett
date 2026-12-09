@@ -29,7 +29,7 @@ uv run alembic upgrade head
 uv run uvicorn viesett.beta:create_beta_app --factory --workers 1 --host 127.0.0.1 --port 8000 --no-access-log --no-proxy-headers
 ```
 
-Run `uv run python -m viesett.document_worker` under the same service configuration in a separate supervised process. Give it the same PostgreSQL database and private storage mount. The worker guide documents OCR packages, readiness and recovery.
+Run `uv run python -m viesett.document_worker` under the same service configuration in a separate supervised process. Give it the same PostgreSQL database and private storage mount. Allocate one vCPU and a 1 GiB memory limit to the worker and its subprocesses. The private-beta template sets native, OCR and whole-job deadlines of 15, 75 and 110 seconds. [Worker starting profile and recovery](document-processing-worker.md)
 
 Serve the frontend production build and `/api` on one reviewed TLS origin. Configure request/body/time limits and private/no-store behavior at the edge; keep private objects outside static roots. Default peer-based limiting may share a bucket behind a proxy. Forward client identity only through an explicit trusted-proxy design; arbitrary forwarded headers must not bypass limits.
 

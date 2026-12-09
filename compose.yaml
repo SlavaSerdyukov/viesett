@@ -30,10 +30,15 @@ services:
   document-worker:
     build: .
     profiles: ["api"]
+    cpus: 1.0
+    mem_limit: 1g
     command: ["python", "-m", "viesett.document_worker"]
     environment:
       VIESETT_DATABASE_URL: postgresql+asyncpg://viesett:development-only@db:5432/viesett
       VIESETT_OCR_PORTABLE: "true"
+      VIESETT_PDF_TIMEOUT_SECONDS: "15"
+      VIESETT_OCR_TIMEOUT_SECONDS: "75"
+      VIESETT_DOCUMENT_JOB_TIMEOUT_SECONDS: "110"
     depends_on:
       db:
         condition: service_healthy

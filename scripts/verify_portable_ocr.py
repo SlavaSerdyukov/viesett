@@ -13,6 +13,7 @@ from viesett.core.config import Settings
 from viesett.document_intelligence.classification import classify
 from viesett.document_intelligence.extractors import extract_fields
 from viesett.document_intelligence.ocr import read_document
+from viesett.document_intelligence.pdf import ExtractionFailure
 from viesett.document_intelligence.raster import PDFiumRasterizer
 from viesett.domain.intelligence import AnalysisKind, PageTextState
 
@@ -44,6 +45,12 @@ async def verify(font_name: str | None) -> None:
     assert classification.predicted_kind == AnalysisKind.ELECTRICAL_INSPECTION
     fields = extract_fields(pages, classification.predicted_kind)
     assert any(field.page == 1 and field.key == "document.electrical.address" for field in fields)
+    try:
+        await read_document(image_pdf(bytes([255]) * 4096, 64, 64), config)
+    except ExtractionFailure as failure:
+        assert failure.code == "ocr_text_unusable" and not failure.retry
+    else:
+        raise AssertionError("Blank scan unexpectedly produced usable OCR text")
     print(
         json.dumps(
             {

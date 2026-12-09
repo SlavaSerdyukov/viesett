@@ -8,15 +8,16 @@ from datetime import timedelta
 from uuid import UUID
 
 from fastapi import HTTPException
-from sqlalchemy import and_, func, or_, select, text, update
+from sqlalchemy import and_, delete, func, or_, select, text, update
 from sqlalchemy.exc import DBAPIError, SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine, AsyncSession
 from sqlalchemy.sql import ColumnElement
 
 from viesett.core.config import Settings
-from viesett.db.intelligence_models import DocumentProcessingJob
+from viesett.db.intelligence_models import DocumentAnalysis, DocumentProcessingJob
 from viesett.db.models import ObjectDeletionTask, PropertyDocument, PropertyWorkspace, utcnow
 from viesett.db.session import create_engine, session_factory
+from viesett.document_intelligence.ocr import operational_ocr_failure
 from viesett.document_intelligence.pdf import ExtractionFailure
 from viesett.document_intelligence.quality import assess_quality
 from viesett.domain.intelligence import (
@@ -25,7 +26,7 @@ from viesett.domain.intelligence import (
     ExtractionStatus,
     PageText,
 )
-from viesett.domain.jobs import JobStatus
+from viesett.domain.jobs import OPERATIONAL_FAILURES, JobStatus
 from viesett.domain.types import DocumentStatus, WorkspaceStatus
 from viesett.services.document_analysis import PreparedReading, analyze_document, read_source
 from viesett.services.document_jobs import LOG
@@ -35,10 +36,34 @@ from viesett.storage.private import LocalPrivateStorage, PrivateObjectStorage
 MAX_ATTEMPTS = 3
 HEARTBEAT_SECONDS = 10
 LEASE_SECONDS = 45
+TRANSIENT_SQLSTATES = {
+    "08003",  # connection does not exist
+    "08006",  # connection failure
+    "40001",  # serialization failure
+    "40P01",  # deadlock
+    "55P03",  # lock unavailable
+    "57014",  # statement timeout or server-side cancellation
+}
 
 
 class JobCancelled(Exception):
     """The source or claim is no longer available."""
+
+
+def fail_job(
+    job: DocumentProcessingJob, code: str, *, retry: bool, cancelled: bool = False
+) -> None:
+    now = utcnow()
+    job.status = (
+        JobStatus.CANCELLED
+        if cancelled
+        else JobStatus.FAILED_RETRYABLE
+        if retry and job.attempt_count < MAX_ATTEMPTS
+        else JobStatus.FAILED_TERMINAL
+    )
+    job.failure_code = code
+    job.completed_at = None if job.status == JobStatus.FAILED_RETRYABLE else now
+    job.available_at = now + timedelta(seconds=3 * job.attempt_count)
 
 
 class DocumentWorker:
@@ -161,6 +186,13 @@ class DocumentWorker:
             if failure.retry and job.attempt_count < MAX_ATTEMPTS:
                 raise
             reading = failure
+        interruption = (
+            operational_ocr_failure(reading)
+            if isinstance(reading, PageText)
+            else reading
+            if reading.code in OPERATIONAL_FAILURES
+            else None
+        )
 
         key = self.storage.new_key()
         async with self.sessions.begin() as db:
@@ -173,6 +205,29 @@ class DocumentWorker:
             )
             if current is None:
                 raise JobCancelled
+            # Keep current usable evidence if the new reading was interrupted.
+            if (
+                interruption
+                and await db.scalar(
+                    select(DocumentAnalysis.status)
+                    .where(DocumentAnalysis.document_id == job.document_id)
+                    .order_by(DocumentAnalysis.generation.desc())
+                    .limit(1)
+                )
+                == ExtractionStatus.READY
+            ):
+                await db.execute(
+                    delete(ObjectDeletionTask).where(ObjectDeletionTask.storage_key == key)
+                )
+                fail_job(current, interruption.code, retry=interruption.retry)
+                LOG.info(
+                    "document_job_ended document_id=%s status=%s code=%s",
+                    job.document_id,
+                    current.status,
+                    interruption.code,
+                )
+                return
+
             result = await analyze_document(
                 db,
                 owner,
@@ -181,17 +236,27 @@ class DocumentWorker:
                 request,
                 self.config,
                 self.storage,
-                prepared=PreparedReading(document.sha256, key, reading),
+                prepared=PreparedReading(document.sha256, key, reading, force=True),
             )
-            if result.retry_eligible and job.attempt_count < MAX_ATTEMPTS:
+            if (
+                result.retry_eligible
+                and result.status != ExtractionStatus.READY
+                and job.attempt_count < MAX_ATTEMPTS
+            ):
                 raise ExtractionFailure(result.failure_code or "processing_interrupted", retry=True)
-            current.status = (
-                JobStatus.FAILED_TERMINAL
-                if result.status == ExtractionStatus.FAILED
-                else JobStatus.SUCCEEDED
-            )
-            current.completed_at = utcnow()
-            current.failure_code = result.failure_code
+            if (
+                result.failure_code in OPERATIONAL_FAILURES
+                or result.status == ExtractionStatus.FAILED
+            ):
+                fail_job(
+                    current,
+                    result.failure_code or "processing_failed",
+                    retry=result.retry_eligible,
+                )
+            else:
+                current.status = JobStatus.SUCCEEDED
+                current.completed_at = utcnow()
+                current.failure_code = result.failure_code
         pages = reading.pages if isinstance(reading, ExtractionFailure) else reading
         unreadable = (
             sum(page.state in UNREADABLE_PAGE_STATES for page in pages.pages) if pages else 0
@@ -206,7 +271,7 @@ class DocumentWorker:
         )
         LOG.info(
             "document_job_completed document_id=%s duration_ms=%s result=%s quality=%s pages=%s "
-            "ocr_pages=%s unreadable_pages=%s",
+            "ocr_pages=%s unreadable_pages=%s job_status=%s code=%s",
             job.document_id,
             int((utcnow() - job.started_at).total_seconds() * 1000) if job.started_at else 0,
             result.status.value,
@@ -214,6 +279,8 @@ class DocumentWorker:
             len(pages.pages) if pages else 0,
             sum(page.ocr_attempted for page in pages.pages) if pages else 0,
             unreadable,
+            current.status,
+            current.failure_code,
         )
 
     async def stop_claim(
@@ -224,27 +291,29 @@ class DocumentWorker:
         retry: bool = False,
         cancelled: bool = False,
     ) -> None:
-        now = utcnow()
-        state = (
-            JobStatus.CANCELLED
-            if cancelled
-            else JobStatus.FAILED_RETRYABLE
-            if retry and job.attempt_count < MAX_ATTEMPTS
-            else JobStatus.FAILED_TERMINAL
-        )
         async with self.sessions.begin() as db:
-            await db.execute(
-                update(DocumentProcessingJob)
-                .where(*self.fence(job))
-                .values(
-                    status=state,
-                    failure_code=code,
-                    completed_at=now if state != JobStatus.FAILED_RETRYABLE else None,
-                    available_at=now + timedelta(seconds=3 * job.attempt_count),
-                )
+            current = await db.scalar(
+                select(DocumentProcessingJob).where(*self.fence(job)).with_for_update()
             )
+            if current is None:
+                return
+            if retry and not cancelled:
+                eligible = await db.scalar(
+                    select(PropertyDocument.id)
+                    .join(PropertyWorkspace, PropertyWorkspace.id == PropertyDocument.workspace_id)
+                    .where(
+                        PropertyDocument.id == job.document_id,
+                        PropertyDocument.status == DocumentStatus.READY,
+                        PropertyWorkspace.status == WorkspaceStatus.ACTIVE,
+                    )
+                )
+                cancelled = eligible is None
+            fail_job(current, code, retry=retry, cancelled=cancelled)
         LOG.info(
-            "document_job_ended document_id=%s status=%s code=%s", job.document_id, state, code
+            "document_job_ended document_id=%s status=%s code=%s",
+            job.document_id,
+            current.status,
+            code,
         )
 
     async def run_once(self) -> bool:
@@ -274,16 +343,13 @@ class DocumentWorker:
         except (JobCancelled, HTTPException):
             code, cancelled = "processing_cancelled", True
         except TimeoutError:
-            code = "processing_timeout"
+            code, retry = "processing_timeout", True
         except ExtractionFailure as failure:
             code, retry = failure.code, failure.retry
         except DBAPIError as failure:
             code = "processing_database_error"
-            retry = failure.connection_invalidated or getattr(failure.orig, "sqlstate", None) in {
-                "40001",
-                "40P01",
-                "55P03",
-            }
+            sqlstate = getattr(failure.orig, "sqlstate", None)
+            retry = failure.connection_invalidated or sqlstate in TRANSIENT_SQLSTATES
         except Exception:
             code = "processing_failed"
         finally:

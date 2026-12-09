@@ -26,6 +26,9 @@ def main() -> int:
     except ExtractionFailure as error:
         sys.stdout.write(error.code)
         return 1
+    except MemoryError:
+        sys.stdout.write("parser_resource_exhausted")
+        return 1
     except Exception:
         sys.stdout.write("parser_process_failed")
         return 1
