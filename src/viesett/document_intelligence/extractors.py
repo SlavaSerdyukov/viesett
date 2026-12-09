@@ -3,6 +3,7 @@
 import re
 from datetime import datetime
 
+from viesett.document_intelligence.epc_layout import residential_layout
 from viesett.document_intelligence.layouts import (
     asbestos_cover,
     electrical_layout,
@@ -16,11 +17,11 @@ from viesett.domain.intelligence import AnalysisKind, AsbestosVariant, Extracted
 from viesett.domain.types import EpcLabel
 
 VERSIONS = {
-    AnalysisKind.EPC: "epc:1.0.0",
+    AnalysisKind.EPC: "epc:2.0.0",
     AnalysisKind.ASBESTOS_CERTIFICATE: "asbestos:2.0.0",
     AnalysisKind.ELECTRICAL_INSPECTION: "electrical:2.0.0",
     AnalysisKind.SOIL_CERTIFICATE: "soil:1.0.0",
-    AnalysisKind.FLOOD_REPORT: "waterinfo-report:1.0.0",
+    AnalysisKind.FLOOD_REPORT: "waterinfo-report:1.1.0",
     AnalysisKind.UNKNOWN: "unknown:1.0.0",
 }
 
@@ -128,6 +129,8 @@ def extract_fields(pages: PageText, kind: AnalysisKind) -> list[ExtractedField]:
         date_labels["issue_date"] = r"(?:" + date_labels["issue_date"] + r"|uitgegeven op)"
     if kind == AnalysisKind.FLOOD_REPORT:
         report_source(pages, add)
+    elif kind == AnalysisKind.EPC:
+        residential_layout(pages, add, parse_date)
     for page in pages.pages:
         if kind == AnalysisKind.FLOOD_REPORT:
             report_fields(page, add, parse_date)
@@ -158,14 +161,23 @@ def extract_fields(pages: PageText, kind: AnalysisKind) -> list[ExtractedField]:
             for m in re.finditer(
                 (
                     r"(?im)^\s*(?:energiescore|energieverbruik)\s*:?\s*(-?\d{1,4}"
-                    r"(?:[.,]\d{1,2})?)\s*kWh\s*/\s*\(?m[²2]"
-                    r"(?:[.\s/]*jaar|\s+per jaar)?\)?\s*$"
+                    r"(?:[.,]\d{1,2})?)\s*(kWh\s*/\s*\(?m[²2]"
+                    r"(?:[.\s/]*jaar|\s+per jaar)?)\)?\s*$"
                 ),
                 text,
             ):
                 score = float(m.group(1).replace(",", "."))
                 if -1000 <= score <= 3000:
                     add("energy_score", score, page.number, m.start(1), m.end(1), "decimal")
+                    if "jaar" in m[2].casefold():
+                        add(
+                            "energy_score_unit",
+                            "kWh/(m² year)",
+                            page.number,
+                            m.start(2),
+                            m.end(2),
+                            "text",
+                        )
             for m in re.finditer(
                 (
                     "(?im)^\\s*(?:certificaattype|bestemming)\\s*:\\s*(residentieel|"
@@ -294,6 +306,12 @@ def extract_fields(pages: PageText, kind: AnalysisKind) -> list[ExtractedField]:
         "document.electrical.violation",
         "document.electrical.follow_up",
         "document.asbestos.action",
+        "document.asbestos.asbestos_safe",
+        "document.asbestos.conclusion",
+        "document.flood.parcel.capakey",
+        "document.flood.parcel.division_code",
+        "document.flood.parcel_section_number",
+        "document.flood.address",
     }
     result: list[ExtractedField] = []
     for key in dict.fromkeys(f.key for f in fields):

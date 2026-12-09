@@ -7,7 +7,7 @@ from pydantic import Field, model_validator
 
 from viesett.domain.base import Schema as Schema
 from viesett.domain.coownership import CoSnapshot
-from viesett.domain.intelligence import AnalysisOut, EvaluationOut
+from viesett.domain.intelligence import AnalysisOut, DocumentObservation, EvaluationOut
 from viesett.domain.property import PropertySnapshot, ResolutionOut, SourceRunOut
 from viesett.domain.types import (
     Authority,
@@ -176,6 +176,9 @@ class FindingProvenance(Schema):
     )
     check_description: str | None = None
     severity_policy: str | None = None
+    observation: DocumentObservation | None = None
+    document_ids: list[UUID] = Field(default_factory=list)
+    conflicting_sources: bool = False
 
 
 class FindingCreate(Schema):

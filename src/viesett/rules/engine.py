@@ -8,6 +8,7 @@ from viesett.domain.intelligence import (
     Applicability,
     AsbestosVariant,
     AssociationStatus,
+    DocumentObservation,
     ExtractionStatus,
     Presence,
     Requirement,
@@ -44,6 +45,7 @@ class RuleContext:
     documents: tuple[DocumentInput, ...]
     parcels: frozenset[str] = frozenset()
     facts: dict[str, Fact] = field(default_factory=dict)
+    blocked_keys: frozenset[str] = frozenset()
 
     def value(self, key: str, *, allow_unverified: bool = False) -> str | int | float | bool | None:
         fact = self.facts.get(key)
@@ -62,6 +64,9 @@ class RuleFinding:
     details: str
     rule: RuleMetadata
     evidence_ids: tuple[UUID, ...]
+    document_ids: tuple[UUID, ...] = ()
+    observation: DocumentObservation | None = None
+    conflicting_sources: bool = False
 
 
 @dataclass(frozen=True)
@@ -76,6 +81,37 @@ def add_months(value: date, months: int) -> date:
     return date(year, month + 1, min(value.day, calendar.monthrange(year, month + 1)[1]))
 
 
+def observation(
+    doc: DocumentInput, scope: str, when: date, *, issue_key: str = "issue_date"
+) -> DocumentObservation:
+    issued, expiry = doc.one(issue_key), doc.one("valid_until")
+    start = date.fromisoformat(str(issued.value)) if issued else None
+    end = date.fromisoformat(str(expiry.value)) if expiry else None
+    return DocumentObservation(
+        kind=doc.kind,
+        association=doc.association,
+        scope=scope,
+        issue_date=start,
+        valid_until=end,
+        currentness="FUTURE_DATED"
+        if start and start > when
+        else "HISTORICAL"
+        if end and end < when
+        else "CURRENT_AS_PRINTED"
+        if end
+        else "VALIDITY_UNVERIFIED",
+    )
+
+
+def asbestos_scope(doc: DocumentInput) -> str:
+    variant = doc.one("variant")
+    return {
+        "PRIVATE_UNIT": "Private part",
+        "COMMON_PARTS": "Common parts",
+        "COMMONLY_USED_PARTS": "Commonly used parts",
+    }.get(str(variant.value) if variant else "", "Certificate scope needs confirmation")
+
+
 def evaluate(context: RuleContext) -> RuleResult:
     when = context.evaluation_date
     requirements = []
@@ -85,6 +121,10 @@ def evaluate(context: RuleContext) -> RuleResult:
         for d in context.documents
         if d.status == ExtractionStatus.READY and d.association == AssociationStatus.MATCHED
     ]
+    plan = context.facts.get("transaction.buyer_purchase_intent")
+    purchase_intent = (
+        plan is not None and plan.authority == Authority.UNVERIFIED and plan.value == "PURCHASE"
+    )
 
     def emit(
         code: str,
@@ -92,6 +132,10 @@ def evaluate(context: RuleContext) -> RuleResult:
         summary: str,
         details: str,
         documents: list[DocumentInput] | None = None,
+        *,
+        direct: tuple[UUID, ...] | None = None,
+        documented: DocumentObservation | None = None,
+        conflicting: bool = False,
     ) -> None:
         metadata = CATALOG[code]
         if not effective(metadata, when):
@@ -104,7 +148,19 @@ def evaluate(context: RuleContext) -> RuleResult:
             or (code == "FL_EPC_RENOVATION" and key == "transaction.authentic_deed_date")
             for eid in fact.evidence_ids
         )
-        findings.append(RuleFinding(code, severity, summary, details, metadata, tuple(sorted(ids))))
+        findings.append(
+            RuleFinding(
+                code,
+                severity,
+                summary,
+                details,
+                metadata,
+                tuple(sorted(ids)) if direct is None else tuple(sorted(set(direct))),
+                tuple(sorted({d.id for d in documents or []})),
+                documented,
+                conflicting,
+            )
+        )
 
     def requirement(
         kind: AnalysisKind,
@@ -112,6 +168,8 @@ def evaluate(context: RuleContext) -> RuleResult:
         applicability: Applicability,
         reason: str,
         variant: AsbestosVariant | None = None,
+        *,
+        provisional: bool = False,
     ) -> None:
         metadata = CATALOG[code]
         docs = [d for d in context.documents if d.kind == kind]
@@ -176,6 +234,13 @@ def evaluate(context: RuleContext) -> RuleResult:
             variant=variant,
             rule=metadata,
             applicability=applicability,
+            applicability_basis=(
+                "BUYER_CONTEXT"
+                if applicability == Applicability.CONDITIONAL and provisional
+                else "UNRESOLVED"
+                if applicability in {Applicability.CONDITIONAL, Applicability.UNKNOWN}
+                else "CONFIRMED"
+            ),
             presence=presence,
             validity_status=(
                 "EXPIRED"
@@ -184,7 +249,11 @@ def evaluate(context: RuleContext) -> RuleResult:
                 if valid and all(d.one("valid_until") for d in valid)
                 else "UNVERIFIED"
             ),
-            reason=reason,
+            reason=(
+                "Based on your planned purchase, confirm whether this check applies. " + reason
+                if provisional and applicability == Applicability.CONDITIONAL
+                else reason
+            ),
             evaluation_date=when,
             evidence_ids=sorted({eid for d in docs for eid in d.evidence_ids}),
             document_ids=[d.id for d in docs],
@@ -226,6 +295,12 @@ def evaluate(context: RuleContext) -> RuleResult:
             "Residential transfer evidence, EPC Bouw availability and "
             "statutory exceptions must be established; presence is not "
             "signature/registry authentication."
+        ),
+        provisional=purchase_intent
+        and transfer is None
+        and not (
+            {"transaction.qualifying_transfer", "property.residential", "transaction.epc_exemption"}
+            & context.blocked_keys
         ),
     )
 
@@ -335,6 +410,13 @@ def evaluate(context: RuleContext) -> RuleResult:
             "transfer agreement, including non-risk ground; inheritance and "
             "statutory transfer definitions must be checked."
         ),
+        provisional=purchase_intent
+        and ground_transfer is None
+        and transfer is None
+        and not (
+            {"transaction.ground_transfer", "transaction.qualifying_transfer"}
+            & context.blocked_keys
+        ),
     )
 
     epcs = [d for d in active if d.kind == AnalysisKind.EPC]
@@ -398,6 +480,61 @@ def evaluate(context: RuleContext) -> RuleResult:
             details,
             epcs,
         )
+    asbestos = [d for d in active if d.kind == AnalysisKind.ASBESTOS_CERTIFICATE]
+    current = {"CURRENT_AS_PRINTED", "VALIDITY_UNVERIFIED"}
+    for doc in asbestos:
+        adverse = doc.one("asbestos_safe")
+        flags = doc.fields.get("asbestos_safe", ())
+        if not any(f.value is False for f in flags):
+            continue
+        scope = asbestos_scope(doc)
+        document_observation = observation(doc, scope, when)
+        opposite = [
+            d
+            for d in asbestos
+            if d.id != doc.id
+            and (other := d.one("asbestos_safe"))
+            and other.value is True
+            and observation(d, asbestos_scope(d), when).currentness in current
+            and (
+                scope == asbestos_scope(d) or doc.one("variant") is None or d.one("variant") is None
+            )
+        ]
+        if adverse is None or (opposite and document_observation.currentness in current):
+            compared = [doc, *opposite]
+            emit(
+                "FL_ASBESTOS_CONCLUSION_CONFLICT",
+                Severity.REVIEW,
+                "Supplied asbestos conclusions conflict",
+                "Confirm which certificate covers each part of the property "
+                "and which conclusion is current.",
+                compared,
+                direct=tuple(
+                    i
+                    for d in compared
+                    for f in d.fields.get("asbestos_safe", ())
+                    for i in f.evidence_ids
+                ),
+                documented=document_observation,
+                conflicting=True,
+            )
+            continue
+        time_note = {
+            "HISTORICAL": "The printed validity has expired. Ask for the current certificate.",
+            "FUTURE_DATED": "The issue date is later than this assessment. Confirm the date.",
+            "VALIDITY_UNVERIFIED": "The certificate’s current validity needs confirmation.",
+            "CURRENT_AS_PRINTED": "",
+        }[document_observation.currentness]
+        emit(
+            "FL_ASBESTOS_ADVERSE_OBSERVATION",
+            Severity.REVIEW if time_note else Severity.WARNING,
+            "Asbestos certificate reports not asbestos-safe",
+            f"{scope}. Review the listed materials and recommended measures in the certificate. "
+            + time_note,
+            [doc],
+            direct=adverse.evidence_ids,
+            documented=document_observation,
+        )
     for doc in active:
         if doc.kind == AnalysisKind.ASBESTOS_CERTIFICATE:
             end = doc.one("valid_until")
@@ -423,8 +560,8 @@ def evaluate(context: RuleContext) -> RuleResult:
                     "verkoopkeuring",
                 }
                 details = (
-                    "Inspection context is not established as a sale inspection; the "
-                    "18-month sale period cannot be applied."
+                    "Confirm whether this report qualifies as the sale inspection "
+                    "before applying a follow-up period."
                 )
                 if sale:
                     details = (
@@ -448,6 +585,10 @@ def evaluate(context: RuleContext) -> RuleResult:
                     "Electrical inspection is non-conforming",
                     details,
                     [doc],
+                    direct=conforming.evidence_ids,
+                    documented=observation(
+                        doc, "Inspected electrical installation", when, issue_key="inspection_date"
+                    ),
                 )
         elif doc.kind == AnalysisKind.SOIL_CERTIFICATE:
             risk = doc.one("risk_ground")
@@ -464,12 +605,19 @@ def evaluate(context: RuleContext) -> RuleResult:
                     [doc],
                 )
     soil_req = next(r for r in requirements if r.kind == AnalysisKind.SOIL_CERTIFICATE)
-    if soil_req.missing_parcels:
+    if soil_req.missing_parcels and soil_req.applicability != Applicability.NOT_REQUIRED:
+        confirmed = soil_req.applicability == Applicability.REQUIRED
         emit(
             "FL_SOIL_PARCEL_COVERAGE",
-            Severity.BLOCKING_DATA_GAP,
+            Severity.BLOCKING_DATA_GAP if confirmed else Severity.REVIEW,
             "Soil certificate parcel coverage is incomplete",
-            "The dossier does not demonstrate bodemattest coverage for every official parcel.",
+            "The supplied documents do not show soil certificate coverage for every "
+            "official parcel."
+            + (
+                ""
+                if confirmed
+                else " Whether the requirement applies to this transfer needs confirmation."
+            ),
             [d for d in active if d.kind == AnalysisKind.SOIL_CERTIFICATE],
         )
     for doc in context.documents:
@@ -480,11 +628,8 @@ def evaluate(context: RuleContext) -> RuleResult:
                 if doc.association == AssociationStatus.MISMATCH
                 else Severity.REVIEW,
                 "Document/property association requires review",
-                "Document "
-                + str(doc.id)
-                + ": "
-                + doc.association.value
-                + ". Its document-level facts are excluded from substantive property rules.",
+                "Confirm whether the supplied document covers the selected property.",
                 [doc],
+                direct=doc.evidence_ids,
             )
     return RuleResult(tuple(requirements), tuple(findings))

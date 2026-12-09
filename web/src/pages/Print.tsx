@@ -4,12 +4,17 @@ import { FindingCard } from "./Findings";
 import { CoOwnership } from "./CoOwnership";
 import { Questions } from "./Questions";
 import type { DossierSnapshotResponse as Dossier } from "../contracts";
-import { label, kind, date, documentReadingStatus } from "../copy";
+import { associationLabel, date, documentReadingStatus } from "../copy";
 import { Requirements } from "../Requirements";
 import { PrintActions, PrintDisclaimer } from "../PrintActions";
 import { SourceAppendix } from "../SourceCitations";
-import { fullDossierSources } from "../print-presentation";
+import { fullDossierSources, importantFindings } from "../print-presentation";
+import { contextSummary } from "../TransactionContext";
 export function PrintDossier({ data }: { data: Dossier }) {
+  const findings = [
+    ...importantFindings(data),
+    ...data.findings.filter((finding) => finding.severity === "INFO"),
+  ];
   const root = useRef<HTMLElement>(null);
   useLayoutEffect(() => {
     root.current
@@ -21,7 +26,7 @@ export function PrintDossier({ data }: { data: Dossier }) {
   return (
     <main id="main" className="print-dossier" ref={root}>
       <PrintActions wid={data.workspace.id} notary={false} />
-      <Brand />
+      <Brand linked={false} />
       <div className="eyebrow">
         Full buyer dossier {data.is_demo ? "· DEMO DATA" : ""}
       </div>
@@ -32,9 +37,9 @@ export function PrintDossier({ data }: { data: Dossier }) {
       </p>
       <PropertyFacts property={data.property} />
       <Completeness value={data.completeness} />
-      <h2>Unresolved findings</h2>
-      {data.findings.length ? (
-        data.findings.map((f) => (
+      <h2>Findings and open questions</h2>
+      {findings.length ? (
+        findings.map((f) => (
           <FindingCard key={f.id} finding={f} wid={data.workspace.id} />
         ))
       ) : (
@@ -45,20 +50,17 @@ export function PrintDossier({ data }: { data: Dossier }) {
       <h2>Documents supplied</h2>
       {data.documents.map((d) => (
         <p key={d.id}>
-          {d.filename} · {kind(d.kind)} ·{" "}
+          {d.display_name || d.filename} ·{" "}
           {documentReadingStatus(d.status, d.extraction_quality)} ·{" "}
-          {label(d.association)}. {d.summary.join("; ")}
+          {associationLabel(d.association)}. {d.summary.join(" · ")}{" "}
+          {d.association_note} {d.next_action}
         </p>
       ))}
       {!!data.context_answers?.length && (
         <section>
           <h2>Buyer-provided transaction context · Unverified</h2>
           {data.context_answers.map((a) => (
-            <p key={a.evidence_id}>
-              Signed deed date {date(a.value)}. Any provisional timeline based
-              on this answer needs confirmation against the deed or with the
-              notary.
-            </p>
+            <p key={a.evidence_id}>{contextSummary(a)}</p>
           ))}
         </section>
       )}

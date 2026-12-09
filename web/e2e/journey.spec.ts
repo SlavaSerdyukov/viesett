@@ -9,7 +9,8 @@ let evaluationToken: string | undefined;
 
 test("scan upload survives reload and finishes in the worker @desktop @background-ocr", async ({
   page,
-}) => {
+}, testInfo) => {
+  test.setTimeout(testInfo.timeout + 30_000);
   const project = path.resolve("..");
   const scanned = execFileSync(
     path.join(project, ".venv/bin/python"),
@@ -26,6 +27,10 @@ test("scan upload survives reload and finishes in the worker @desktop @backgroun
   await page.getByRole("button", { name: "Check property" }).click();
   await page.getByRole("button", { name: "Create buyer dossier" }).click();
   await page.getByRole("button", { name: "Start private evaluation" }).click();
+  await expect(
+    page.getByText("Document requirements not yet established"),
+  ).toBeVisible({ timeout: 15_000 });
+  await expect(page.getByLabel("Purchase context")).toBeVisible();
   await page.getByRole("link", { name: "Documents", exact: true }).click();
   await page.getByLabel("Upload property PDFs").setInputFiles({
     name: "Synthetic scan.pdf",
@@ -52,7 +57,124 @@ test("scan upload survives reload and finishes in the worker @desktop @backgroun
   });
   await page.reload();
   await expect(page.getByText("Analyzed", { exact: true })).toBeVisible();
+
+  const upload = page.getByLabel("Upload property PDFs");
+  const inputs = [
+    ["ASBESTOS", "synthetic-asbestos.pdf"],
+    ["ELECTRICAL", "synthetic-electrical.pdf"],
+  ].map(([family, name]) => {
+    const pdf = execFileSync(
+      path.join(project, ".venv/bin/python"),
+      [
+        "-c",
+        "import sys; from tests import document_fixtures as f; sys.stdout.buffer.write(f.text_pdf(getattr(f, sys.argv[1])))",
+        family,
+      ],
+      { cwd: project, env: { ...process.env, PYTHONPATH: "src" } },
+    );
+    return { name, mimeType: "application/pdf", buffer: pdf };
+  });
+  await upload.setInputFiles(inputs);
+  await page.getByRole("checkbox").check();
+  await page.getByRole("button", { name: "Continue", exact: true }).click();
+  await expect(
+    page.getByRole("heading", { name: "Asbestos certificate", exact: true }),
+  ).toBeVisible();
+  await page.getByRole("link", { name: "Overview", exact: true }).click();
+  await expect(
+    page.getByText("Asbestos certificate reports not asbestos-safe"),
+  ).toBeVisible({ timeout: 15_000 });
+  await expect(
+    page.getByText("Electrical inspection is non-conforming"),
+  ).toBeVisible();
+  const detail = page.getByLabel("Purchase context");
+  const save = page.getByRole("button", {
+    name: "Use as unverified transaction context",
+  });
+  await detail.selectOption("NOT_SURE");
+  await save.click();
+  await expect(page.getByText(/purchase context: Not sure/)).toBeVisible();
+  await page.getByRole("button", { name: "Remove my answer" }).click();
+  await detail.selectOption("PURCHASE");
+  await save.click();
+  await page.reload();
+  await expect(
+    page.getByText(/purchase context: Considering a purchase/),
+  ).toBeVisible();
+  await page.getByRole("link", { name: "Documents", exact: true }).click();
+  await expect(
+    page.getByText(/Based on your planned purchase/).first(),
+  ).toBeVisible();
+  await page.getByRole("link", { name: "Questions", exact: true }).click();
+  await expect(
+    page.getByText(/Which asbestos-containing materials require attention/),
+  ).toBeVisible();
+  await page.getByLabel("Request language").selectOption("nl");
+  await expect(
+    page.getByText(/Welke asbesthoudende materialen vragen/),
+  ).toBeVisible();
+  await page
+    .getByRole("link", { name: "Asbestos certificate · page 1", exact: true })
+    .first()
+    .click();
+  await expect(page.getByRole("link", { name: "Download PDF" })).toBeVisible();
+  await page.goBack();
+  await page.getByRole("link", { name: "Prepare for notary" }).click();
+  await expect(
+    page.getByRole("heading", { name: "Documents to accompany this report" }),
+  ).toBeVisible();
+  await expect(
+    page.getByText("Asbestos certificate reports not asbestos-safe"),
+  ).toBeVisible();
+  await expect(
+    page.getByText("Electrical inspection is non-conforming"),
+  ).toBeVisible();
+  await page.emulateMedia({ media: "print" });
+  await assertPortablePdf(page, testInfo.outputPath("m8-notary.pdf"));
+  await page.emulateMedia({ media: "screen" });
+  await page.getByRole("link", { name: "Print full dossier" }).click();
+  await expect(
+    page.getByRole("heading", { name: "Document checklist" }),
+  ).toBeVisible();
+  await page.emulateMedia({ media: "print" });
+  await assertPortablePdf(page, testInfo.outputPath("m8-full-dossier.pdf"));
 });
+
+async function assertPortablePdf(page: Page, destination: string) {
+  await page.pdf({
+    path: destination,
+    format: "A4",
+    displayHeaderFooter: false,
+  });
+  execFileSync(path.resolve("../.venv/bin/python"), [
+    "-c",
+    `from urllib.parse import urlparse
+import sys
+from pypdf import PdfReader
+pdf = PdfReader(sys.argv[1])
+rendered = " ".join(" ".join((p.extract_text() or "").split()) for p in pdf.pages)
+assert "Asbestos certificate reports not asbestos-safe" in rendered
+assert "Electrical inspection is non-conforming" in rendered
+assert "Asbestos certificate · page 1" in rendered
+urls = []
+for p in pdf.pages:
+    for ref in p.get("/Annots", []):
+        annotation = ref.get_object()
+        if annotation.get("/Subtype") != "/Link":
+            continue
+        url = annotation.get("/A", {}).get("/URI")
+        if url:
+            urls.append(urlparse(url))
+assert urls and all(u.scheme == "https" and u.hostname and (
+    u.hostname.endswith(".vlaanderen.be") or u.hostname in {
+        "ovam.vlaanderen.be", "economie.fgov.be", "www.ejustice.just.fgov.be",
+    }
+) and not u.path.startswith(("/workspaces/", "/api/")) for u in urls)
+assert "127.0.0.1" not in rendered and "localhost" not in rendered and "blob:" not in rendered
+`,
+    destination,
+  ]);
+}
 
 async function activate(locator: Locator) {
   await locator.focus();
@@ -239,9 +361,20 @@ test("address → private dossier → PDF → finding → question → source �
     });
   }
   await activate(page.getByRole("link", { name: /^Findings/ }));
-  await activate(page.getByText("Sources & check details").first());
+  const epcFinding = page.locator("article.finding-card").filter({
+    has: page.getByRole("heading", {
+      name: "EPC E/F: renovation applicability requires attention",
+    }),
+  });
+  await activate(epcFinding.getByText("Sources & check details"));
   await humanSourcesOnly(page);
-  await activate(page.getByRole("link", { name: /epc.pdf · page 1/i }).first());
+  await activate(
+    epcFinding
+      .getByRole("link", {
+        name: "Energy performance certificate (EPC) · page 1",
+      })
+      .first(),
+  );
   await expect(page.getByText("Target page 1", { exact: true })).toBeVisible();
   await expect(page.locator("iframe")).toHaveAttribute(
     "src",

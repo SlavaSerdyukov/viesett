@@ -63,6 +63,11 @@ def assess_quality(
     profile = PROFILES.get(kind, ())
     missing = [label for key, label in profile if key not in keys]
     count = len(profile) - len(missing)
+    if kind == AnalysisKind.EPC and "document.epc.label" not in keys:
+        if "document.epc.energy_score" in keys:
+            count += 1
+        else:
+            missing.append("Energy score")
     if (profile and count < 2) or not keys or co_status == "UNPARSEABLE":
         return ExtractionQuality.MINIMAL, missing
     if (

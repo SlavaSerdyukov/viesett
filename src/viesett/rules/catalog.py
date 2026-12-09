@@ -7,6 +7,7 @@ RENOVATION_SOURCE = "https://www.vlaanderen.be/bouwen-wonen-en-energie/kopen-en-
 ASBESTOS_SOURCE = "https://ovam.vlaanderen.be/heb-ik-een-asbestattest-nodig"
 COMMON_SOURCE = "https://ovam.vlaanderen.be/w/asbestattest-gemene-delen-tegen-31/12/2026"
 VALIDITY_SOURCE = "https://ovam.vlaanderen.be/veelgestelde-vragen-over-het-asbestattest"
+ASBESTOS_OBSERVATION_SOURCE = "https://ovam.vlaanderen.be/een-asbestattest-wat-nu"
 ELECTRICAL_SOURCE = "https://economie.fgov.be/nl/themas/energie/bronnen-en-dragers-van-energie/elektriciteit/veiligheid-en-controle-van/controle-van-huishoudelijke/soorten-controles-van"
 SOIL_SOURCE = "https://ovam.vlaanderen.be/welke-gegevens-staan-op-het-bodemattest"
 
@@ -37,6 +38,18 @@ CATALOG = {
         rule("FL_ASBESTOS_COMMON_PARTS", COMMON_SOURCE, "OVAM", date(2027, 1, 1)),
         rule("FL_ASBESTOS_COMMONLY_USED", COMMON_SOURCE, "OVAM", date(2025, 5, 1)),
         rule("FL_ASBESTOS_VALIDITY", VALIDITY_SOURCE, "OVAM"),
+        rule(
+            "FL_ASBESTOS_ADVERSE_OBSERVATION",
+            ASBESTOS_OBSERVATION_SOURCE,
+            "OVAM",
+            date(2022, 11, 23),
+        ).model_copy(update={"reviewed_at": date(2026, 12, 8)}),
+        rule(
+            "FL_ASBESTOS_CONCLUSION_CONFLICT",
+            ASBESTOS_OBSERVATION_SOURCE,
+            "OVAM",
+            date(2022, 11, 23),
+        ).model_copy(update={"reviewed_at": date(2026, 12, 8)}),
         rule("BE_ELECTRICAL_REQUIRED", ELECTRICAL_SOURCE, "FOD Economie / AREI", jurisdiction="BE"),
         rule(
             "BE_ELECTRICAL_NEGATIVE_SALE",
@@ -45,7 +58,9 @@ CATALOG = {
             jurisdiction="BE",
         ),
         rule("FL_SOIL_REQUIRED", SOIL_SOURCE, "OVAM"),
-        rule("FL_SOIL_PARCEL_COVERAGE", SOIL_SOURCE, "OVAM"),
+        rule("FL_SOIL_PARCEL_COVERAGE", SOIL_SOURCE, "OVAM").model_copy(
+            update={"version": "1.1.0", "reviewed_at": date(2026, 12, 8)}
+        ),
         rule("FL_SOIL_RISK_GROUND", SOIL_SOURCE, "OVAM"),
         rule(
             "DOCUMENT_PROPERTY_ASSOCIATION",

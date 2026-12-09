@@ -152,7 +152,8 @@
       ],
       "document_ids": ["1d15c85a-b974-4764-9a93-2f10997b928d"],
       "missing_parcels": [],
-      "evaluation_date": "2026-11-12"
+      "evaluation_date": "2026-11-12",
+      "applicability_basis": "CONFIRMED"
     },
     {
       "kind": "ASBESTOS_CERTIFICATE",
@@ -174,7 +175,8 @@
       "evidence_ids": [],
       "document_ids": [],
       "missing_parcels": [],
-      "evaluation_date": "2026-11-12"
+      "evaluation_date": "2026-11-12",
+      "applicability_basis": "UNRESOLVED"
     },
     {
       "kind": "ASBESTOS_CERTIFICATE",
@@ -196,7 +198,8 @@
       "evidence_ids": [],
       "document_ids": [],
       "missing_parcels": [],
-      "evaluation_date": "2026-11-12"
+      "evaluation_date": "2026-11-12",
+      "applicability_basis": "CONFIRMED"
     },
     {
       "kind": "ASBESTOS_CERTIFICATE",
@@ -218,7 +221,8 @@
       "evidence_ids": [],
       "document_ids": [],
       "missing_parcels": [],
-      "evaluation_date": "2026-11-12"
+      "evaluation_date": "2026-11-12",
+      "applicability_basis": "UNRESOLVED"
     },
     {
       "kind": "ELECTRICAL_INSPECTION",
@@ -250,7 +254,8 @@
       ],
       "document_ids": ["708c7510-12e2-47ad-bbe5-3abde3998bc6"],
       "missing_parcels": [],
-      "evaluation_date": "2026-11-12"
+      "evaluation_date": "2026-11-12",
+      "applicability_basis": "UNRESOLVED"
     },
     {
       "kind": "SOIL_CERTIFICATE",
@@ -272,7 +277,8 @@
       "evidence_ids": [],
       "document_ids": [],
       "missing_parcels": ["11001B0001/00S000", "11001B0009/00G004"],
-      "evaluation_date": "2026-11-12"
+      "evaluation_date": "2026-11-12",
+      "applicability_basis": "CONFIRMED"
     }
   ],
   "documents": [
@@ -312,7 +318,10 @@
       "processing_completed_at": null,
       "job_status": null,
       "page_count": null,
-      "unreadable_pages": 0
+      "unreadable_pages": 0,
+      "display_name": "Syndic demo.pdf",
+      "association_note": null,
+      "next_action": null
     },
     {
       "id": "23ea9085-ee61-4550-83dc-878916bc2118",
@@ -350,7 +359,10 @@
       "processing_completed_at": null,
       "job_status": null,
       "page_count": null,
-      "unreadable_pages": 0
+      "unreadable_pages": 0,
+      "display_name": "AGM 2026 demo.pdf",
+      "association_note": null,
+      "next_action": null
     },
     {
       "id": "126a4705-b2ec-4284-b95f-e7f700f39c99",
@@ -388,7 +400,10 @@
       "processing_completed_at": null,
       "job_status": null,
       "page_count": null,
-      "unreadable_pages": 0
+      "unreadable_pages": 0,
+      "display_name": "Basis deed demo.pdf",
+      "association_note": null,
+      "next_action": null
     },
     {
       "id": "708c7510-12e2-47ad-bbe5-3abde3998bc6",
@@ -426,7 +441,10 @@
       "processing_completed_at": null,
       "job_status": null,
       "page_count": null,
-      "unreadable_pages": 0
+      "unreadable_pages": 0,
+      "display_name": "Electrical demo.pdf",
+      "association_note": null,
+      "next_action": null
     },
     {
       "id": "1d15c85a-b974-4764-9a93-2f10997b928d",
@@ -464,7 +482,10 @@
       "processing_completed_at": null,
       "job_status": null,
       "page_count": null,
-      "unreadable_pages": 0
+      "unreadable_pages": 0,
+      "display_name": "EPC demo.pdf",
+      "association_note": null,
+      "next_action": null
     }
   ],
   "findings": [
@@ -646,7 +667,9 @@
           "retrieved_at": null
         }
       ],
-      "rule_version": "1.0.0"
+      "rule_version": "1.0.0",
+      "category": "NEEDS_CONFIRMATION",
+      "observation": null
     },
     {
       "id": "dc3b0c4c-bccb-4b29-8ae1-4a188b04971e",
@@ -910,7 +933,9 @@
           "retrieved_at": null
         }
       ],
-      "rule_version": "1.0.0"
+      "rule_version": "1.0.0",
+      "category": "NEEDS_CONFIRMATION",
+      "observation": null
     },
     {
       "id": "f2bff8c0-bfe1-4442-8a7b-678008ba3212",
@@ -1198,7 +1223,9 @@
           "retrieved_at": null
         }
       ],
-      "rule_version": "1.0.0"
+      "rule_version": "1.0.0",
+      "category": "NEEDS_CONFIRMATION",
+      "observation": null
     },
     {
       "id": "7a929177-bfd9-4211-a3ab-39f1cc5c9fb0",
@@ -1378,7 +1405,9 @@
           "retrieved_at": null
         }
       ],
-      "rule_version": "1.0.0"
+      "rule_version": "1.0.0",
+      "category": "NEEDS_CONFIRMATION",
+      "observation": null
     },
     {
       "id": "9fb7ce83-8fed-4710-845f-179898fe83ff",
@@ -1426,7 +1455,9 @@
           "retrieved_at": null
         }
       ],
-      "rule_version": "1.0.0"
+      "rule_version": "1.0.0",
+      "category": "NEEDS_CONFIRMATION",
+      "observation": null
     },
     {
       "id": "fbcc301d-3000-4059-8740-12ea8e5cfbb6",
@@ -1570,7 +1601,9 @@
           "retrieved_at": "2026-11-12T23:58:32.761593Z"
         }
       ],
-      "rule_version": "1.0.0"
+      "rule_version": "1.0.0",
+      "category": "NEEDS_CONFIRMATION",
+      "observation": null
     }
   ],
   "findings_summary": {
@@ -2033,7 +2066,10 @@
           "uri": "https://ovam.vlaanderen.be/welke-gegevens-staan-op-het-bodemattest",
           "retrieved_at": null
         }
-      ]
+      ],
+      "question_text_nl": null,
+      "finding_ids": [],
+      "template_version": null
     },
     {
       "key": "dc3b0c4c-bccb-4b29-8ae1-4a188b04971e",
@@ -2293,7 +2329,10 @@
           "uri": "https://www.vlaanderen.be/bouwen-wonen-en-energie/kopen-en-verkopen/een-huis-of-appartement-kopen/renovatieverplichting-voor-residentiele-gebouwen",
           "retrieved_at": null
         }
-      ]
+      ],
+      "question_text_nl": null,
+      "finding_ids": [],
+      "template_version": null
     },
     {
       "key": "f2bff8c0-bfe1-4442-8a7b-678008ba3212",
@@ -2577,7 +2616,10 @@
           "uri": "https://economie.fgov.be/nl/themas/energie/bronnen-en-dragers-van-energie/elektriciteit/veiligheid-en-controle-van/controle-van-huishoudelijke/soorten-controles-van",
           "retrieved_at": null
         }
-      ]
+      ],
+      "question_text_nl": null,
+      "finding_ids": [],
+      "template_version": null
     },
     {
       "key": "7a929177-bfd9-4211-a3ab-39f1cc5c9fb0",
@@ -2753,7 +2795,10 @@
           "uri": "https://ovam.vlaanderen.be/welke-gegevens-staan-op-het-bodemattest",
           "retrieved_at": null
         }
-      ]
+      ],
+      "question_text_nl": null,
+      "finding_ids": [],
+      "template_version": null
     },
     {
       "key": "ARTICLE_3_94_PACKAGE_COMPLETENESS:LATEST_APPROVED_BALANCE_SHEET",
@@ -2785,7 +2830,10 @@
           "uri": null,
           "retrieved_at": "2026-11-12T23:58:32.940129Z"
         }
-      ]
+      ],
+      "question_text_nl": null,
+      "finding_ids": [],
+      "template_version": null
     },
     {
       "key": "CO_PLANNED_WORK_REVIEW:6275c582d70ce36d99ac35092e8fb9c0",
@@ -2925,7 +2973,10 @@
           "uri": null,
           "retrieved_at": "2026-11-12T23:58:32.762886Z"
         }
-      ]
+      ],
+      "question_text_nl": null,
+      "finding_ids": [],
+      "template_version": null
     }
   ],
   "evidence": [
@@ -5356,7 +5407,8 @@
       "why_needed": "Only this transaction date is missing for a provisional EPC E/F timeline. Confirm it against the deed or with your notary.",
       "answer_type": "DATE",
       "affected_rule_codes": ["FL_EPC_RENOVATION"],
-      "source_preference": "Official or matched documentary information takes precedence. A buyer answer remains unverified."
+      "source_preference": "Official or matched documentary information takes precedence. A buyer answer remains unverified.",
+      "choices": {}
     }
   ],
   "context_answers": []

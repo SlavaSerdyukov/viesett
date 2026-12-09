@@ -229,6 +229,7 @@ class Requirement(Schema):
     variant: AsbestosVariant | None = None
     rule: RuleMetadata
     applicability: Applicability
+    applicability_basis: Literal["CONFIRMED", "UNRESOLVED", "BUYER_CONTEXT"] = "UNRESOLVED"
     presence: Presence
     validity_status: Literal["EXPLICIT_CURRENT", "EXPIRED", "UNVERIFIED"] = "UNVERIFIED"
     reason: str
@@ -236,6 +237,16 @@ class Requirement(Schema):
     document_ids: list[UUID] = Field(default_factory=list)
     missing_parcels: list[str] = Field(default_factory=list)
     evaluation_date: date
+
+
+class DocumentObservation(Schema):
+    kind: AnalysisKind
+    association: AssociationStatus
+    scope: str
+    issue_date: date | None = None
+    valid_until: date | None = None
+    currentness: Literal["CURRENT_AS_PRINTED", "VALIDITY_UNVERIFIED", "HISTORICAL", "FUTURE_DATED"]
+    authority: Literal["DOCUMENTED"] = "DOCUMENTED"
 
 
 class EvaluationRequest(Schema):

@@ -7,6 +7,32 @@ import type {
 import { date } from "./copy";
 import { groupSources, humanSourceUrl } from "./sources";
 
+function DocumentReference({
+  to,
+  text,
+  label,
+  icon = false,
+}: {
+  to: string;
+  text: string | number;
+  label?: string;
+  icon?: boolean;
+}) {
+  return (
+    <>
+      <Link
+        to={to}
+        aria-label={label}
+        className="interactive-document-reference"
+      >
+        {icon && <FileText size={13} />}
+        {text}
+      </Link>
+      <span className="printed-document-reference">{text}</span>
+    </>
+  );
+}
+
 function SourceLink({
   source,
   wid,
@@ -16,13 +42,11 @@ function SourceLink({
 }) {
   const href = humanSourceUrl(source.human_url);
   return source.document_id ? (
-    <Link
+    <DocumentReference
       to={`/workspaces/${wid}/documents/${source.document_id}?page=${source.page ?? 1}`}
-    >
-      <FileText size={13} />
-      {source.label}
-      {source.page ? ` · page ${source.page}` : ""}
-    </Link>
+      text={source.label + (source.page ? ` · page ${source.page}` : "")}
+      icon
+    />
   ) : href ? (
     <a href={href} target="_blank" rel="noreferrer">
       {source.label}
@@ -150,11 +174,10 @@ export function SourceAppendix({
             .sort((a, b) => a[1].label.localeCompare(b[1].label))
             .map(([id, doc]) => (
               <li key={id}>
-                <Link
+                <DocumentReference
                   to={`/workspaces/${data.workspace.id}/documents/${id}?page=${doc.pages.size ? Math.min(...doc.pages) : 1}`}
-                >
-                  {doc.label}
-                </Link>
+                  text={doc.label}
+                />
                 {!!doc.pages.size && (
                   <span className="source-pages">
                     Pages:{" "}
@@ -163,12 +186,11 @@ export function SourceAppendix({
                       .map((page, index) => (
                         <span key={page}>
                           {index > 0 && ", "}
-                          <Link
+                          <DocumentReference
                             to={`/workspaces/${data.workspace.id}/documents/${id}?page=${page}`}
-                            aria-label={`${doc.label} · page ${page}`}
-                          >
-                            {page}
-                          </Link>
+                            label={`${doc.label} · page ${page}`}
+                            text={page}
+                          />
                         </span>
                       ))}
                   </span>

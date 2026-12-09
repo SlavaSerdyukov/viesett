@@ -1614,7 +1614,19 @@ dialog label {
     scroll-behavior: auto !important;
   }
 }
+.printed-document-reference {
+  display: none;
+}
+
 @media print {
+  .interactive-document-reference,
+  .print-dossier .technical-check,
+  .print-dossier .question-language {
+    display: none !important;
+  }
+  .printed-document-reference {
+    display: inline;
+  }
   *:focus {
     outline: none !important;
   }

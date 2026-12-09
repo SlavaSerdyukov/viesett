@@ -1,4 +1,4 @@
-"""One optional transaction need; property/document facts are never asked again."""
+"""Optional, identity-scoped transaction context."""
 
 from datetime import date
 from uuid import UUID
@@ -9,7 +9,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from viesett.db.models import EvidenceItem, utcnow
 from viesett.domain.intelligence import EvaluationOut
-from viesett.domain.product import ContextAnswerResponse, MissingContextQuestion
+from viesett.domain.product import ContextAnswerResponse, ContextCode, MissingContextQuestion
 from viesett.domain.types import Authority, SourceType
 from viesett.services.due_diligence import current_evaluation_date, refresh_due_diligence
 from viesett.services.ownership import owned_workspace
@@ -17,9 +17,17 @@ from viesett.services.property_snapshot import snapshot
 
 KEY = "transaction.authentic_deed_date"
 METHOD = "user-transaction-context:1.0.0"
+PURCHASE_KEY = "transaction.buyer_purchase_intent"
+PURCHASE_METHOD = "user-transaction-context:2.0.0"
+CONTEXT_KEYS: dict[ContextCode, str] = {"KNOWN_DEED_DATE": KEY, "PURCHASE_INTENT": PURCHASE_KEY}
+PURCHASE_CHOICES = {
+    "PURCHASE": "I am considering a purchase",
+    "OTHER": "Another situation",
+    "NOT_SURE": "Not sure yet",
+}
 
 
-def missing_questions(due: EvaluationOut) -> list[MissingContextQuestion]:
+def deed_questions(due: EvaluationOut) -> list[MissingContextQuestion]:
     facts = due.inputs.get("facts", {})
     blocked = due.inputs.get("blocked_context_keys", [])
     if (
@@ -78,29 +86,114 @@ def missing_questions(due: EvaluationOut) -> list[MissingContextQuestion]:
     )
 
 
+def purchase_questions(due: EvaluationOut) -> list[MissingContextQuestion]:
+    facts = due.inputs.get("facts", {})
+    blocked = due.inputs.get("blocked_context_keys", [])
+    if (
+        not due.identity_revision
+        or due.inputs.get("identity_stale")
+        or due.inputs.get("resolution_status") not in {"RESOLVED", "PARTIALLY_RESOLVED"}
+        or not isinstance(facts, dict)
+        or PURCHASE_KEY in facts
+        or "transaction.qualifying_transfer" in facts
+        or (
+            isinstance(blocked, list)
+            and {"transaction.qualifying_transfer", PURCHASE_KEY}.intersection(
+                k for k in blocked if isinstance(k, str)
+            )
+        )
+    ):
+        return []
+    codes = [
+        r.rule.code
+        for r in due.requirements
+        if r.applicability == "CONDITIONAL"
+        and (
+            r.rule.code == "FL_EPC_REQUIRED"
+            or (r.rule.code == "FL_SOIL_REQUIRED" and "transaction.ground_transfer" not in facts)
+        )
+    ]
+    return (
+        [
+            MissingContextQuestion(
+                code="PURCHASE_INTENT",
+                question="Are you considering buying this property?",
+                why_needed="This helps identify the EPC and soil checks to review for a purchase.",
+                answer_type="CHOICE",
+                choices=PURCHASE_CHOICES,
+                affected_rule_codes=codes,
+            )
+        ]
+        if codes
+        else []
+    )
+
+
+def missing_questions(due: EvaluationOut) -> list[MissingContextQuestion]:
+    return deed_questions(due) or purchase_questions(due)
+
+
 async def answers(
-    db: AsyncSession, wid: UUID, identity_revision: str | None
+    db: AsyncSession,
+    wid: UUID,
+    identity_revision: str | None,
+    due: EvaluationOut | None = None,
 ) -> list[ContextAnswerResponse]:
     rows = (
         await db.scalars(
             select(EvidenceItem).where(
                 EvidenceItem.workspace_id == wid,
-                EvidenceItem.key == KEY,
+                EvidenceItem.key.in_(CONTEXT_KEYS.values()),
                 EvidenceItem.authority == Authority.UNVERIFIED,
                 EvidenceItem.superseded_at.is_(None),
             )
         )
     ).all()
+    facts = due.inputs.get("facts", {}) if due else {}
+    transfer = facts.get("transaction.qualifying_transfer") if isinstance(facts, dict) else None
     return [
-        ContextAnswerResponse(value=str(e.typed_value["value"]), evidence_id=e.id)
+        ContextAnswerResponse.model_validate(
+            {
+                "code": "KNOWN_DEED_DATE" if e.key == KEY else "PURCHASE_INTENT",
+                "value": e.typed_value["value"],
+                "evidence_id": e.id,
+                "review_needed": (
+                    e.key == PURCHASE_KEY
+                    and e.typed_value["value"] == "PURCHASE"
+                    and isinstance(transfer, dict)
+                    and transfer.get("value") is False
+                ),
+            }
+        )
         for e in rows
         if e.source_locator.get("identity_revision") == identity_revision
     ]
 
 
-async def record_answer(db: AsyncSession, user: UUID, wid: UUID, value: date) -> None:
-    if not date(1900, 1, 1) <= value <= current_evaluation_date():
-        raise HTTPException(422, "Enter a known past or current deed date")
+async def record_answer(
+    db: AsyncSession,
+    user: UUID,
+    wid: UUID,
+    value: str | date,
+    code: ContextCode = "KNOWN_DEED_DATE",
+) -> None:
+    key = CONTEXT_KEYS[code]
+    method = METHOD if code == "KNOWN_DEED_DATE" else PURCHASE_METHOD
+    kind = "date" if code == "KNOWN_DEED_DATE" else "text"
+    if code == "KNOWN_DEED_DATE":
+        try:
+            day = date.fromisoformat(value) if isinstance(value, str) else value
+            if isinstance(value, str) and value != day.isoformat():
+                raise ValueError
+            if not date(1900, 1, 1) <= day <= current_evaluation_date():
+                raise ValueError
+            recorded = day.isoformat()
+        except ValueError:
+            raise HTTPException(422, "Enter a known past or current deed date") from None
+    elif isinstance(value, str) and value in PURCHASE_CHOICES:
+        recorded = value
+    else:
+        raise HTTPException(422, "Choose one of the proposed answers")
     due = await refresh_due_diligence(db, user, wid)
     await owned_workspace(db, user, wid, lock=True)
     prop = await snapshot(db, wid, user)
@@ -111,17 +204,18 @@ async def record_answer(db: AsyncSession, user: UUID, wid: UUID, value: date) ->
     ):
         raise HTTPException(409, "Confirm current property information first")
     current = await answers(db, wid, prop.identity_revision)
-    if not missing_questions(due) and not current:
+    eligible = deed_questions(due) if code == "KNOWN_DEED_DATE" else purchase_questions(due)
+    if not eligible and not any(a.code == code for a in current):
         raise HTTPException(409, "No buyer transaction answer is needed")
     facts = due.inputs.get("facts", {})
-    existing = facts.get(KEY) if isinstance(facts, dict) else None
+    existing = facts.get(key) if isinstance(facts, dict) else None
     if isinstance(existing, dict) and existing.get("authority") != "UNVERIFIED":
         raise HTTPException(409, "Use the available source information")
     rows = (
         await db.scalars(
             select(EvidenceItem).where(
                 EvidenceItem.workspace_id == wid,
-                EvidenceItem.key == KEY,
+                EvidenceItem.key == key,
                 EvidenceItem.authority == Authority.UNVERIFIED,
                 EvidenceItem.superseded_at.is_(None),
             )
@@ -129,7 +223,7 @@ async def record_answer(db: AsyncSession, user: UUID, wid: UUID, value: date) ->
     ).all()
     if (
         len(rows) == 1
-        and rows[0].typed_value.get("value") == value.isoformat()
+        and rows[0].typed_value.get("value") == recorded
         and rows[0].source_locator.get("identity_revision") == prop.identity_revision
     ):
         await db.commit()
@@ -139,13 +233,13 @@ async def record_answer(db: AsyncSession, user: UUID, wid: UUID, value: date) ->
     db.add(
         EvidenceItem(
             workspace_id=wid,
-            key=KEY,
-            typed_value={"kind": "date", "value": value.isoformat()},
+            key=key,
+            typed_value={"kind": kind, "value": recorded},
             source_type=SourceType.MANUAL,
             authority=Authority.UNVERIFIED,
             source_locator={
-                "method": METHOD,
-                "question_code": "KNOWN_DEED_DATE",
+                "method": method,
+                "question_code": code,
                 "identity_revision": prop.identity_revision,
             },
             observed_at=utcnow(),
@@ -155,13 +249,15 @@ async def record_answer(db: AsyncSession, user: UUID, wid: UUID, value: date) ->
     await db.commit()
 
 
-async def clear_answer(db: AsyncSession, user: UUID, wid: UUID) -> None:
+async def clear_answer(
+    db: AsyncSession, user: UUID, wid: UUID, code: ContextCode = "KNOWN_DEED_DATE"
+) -> None:
     await owned_workspace(db, user, wid, lock=True)
     rows = (
         await db.scalars(
             select(EvidenceItem).where(
                 EvidenceItem.workspace_id == wid,
-                EvidenceItem.key == KEY,
+                EvidenceItem.key == CONTEXT_KEYS[code],
                 EvidenceItem.authority == Authority.UNVERIFIED,
                 EvidenceItem.superseded_at.is_(None),
             )

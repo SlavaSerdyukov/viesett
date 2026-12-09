@@ -223,7 +223,10 @@ it("shows unknown completeness without claiming 100 percent", () => {
       }}
     />,
   );
-  expect(screen.getByText("—")).toBeVisible();
+  expect(
+    screen.getByText("Document requirements not yet established"),
+  ).toBeVisible();
+  expect(screen.queryByRole("progressbar")).not.toBeInTheDocument();
   expect(screen.queryByText("100%")).not.toBeInTheDocument();
 });
 it("groups findings by meaning and keeps codes in details", async () => {

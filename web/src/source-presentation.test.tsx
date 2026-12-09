@@ -158,5 +158,17 @@ it("groups appendix sources once per provider and document, with sorted distinct
     screen.getAllByRole("link", { name: "OVAM — Soil certificate" }),
   ).toHaveLength(1);
   const link = screen.getByRole("link", { name: "EPC.pdf" });
-  expect(link.closest("li")).toHaveTextContent("Pages: 1, 3");
+  const entry = link.closest("li")!;
+  expect(
+    Array.from(
+      entry.querySelectorAll(".source-pages a"),
+      (page) => page.textContent,
+    ),
+  ).toEqual(["1", "3"]);
+  expect(
+    Array.from(
+      entry.querySelectorAll(".source-pages .printed-document-reference"),
+      (page) => page.textContent,
+    ),
+  ).toEqual(["1", "3"]);
 });

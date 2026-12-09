@@ -3,6 +3,7 @@
 from viesett.coownership.catalog import LEGAL_SOURCE
 from viesett.domain.product import CitationResponse
 from viesett.rules.catalog import (
+    ASBESTOS_OBSERVATION_SOURCE,
     ASBESTOS_SOURCE,
     COMMON_SOURCE,
     ELECTRICAL_SOURCE,
@@ -50,6 +51,12 @@ SOURCE_CATALOG = {
         "kind": "RULE_AUTHORITY",
         "provider": "OVAM",
         "human_url": ASBESTOS_SOURCE,
+    },
+    "ASBESTOS_CONCLUSION": {
+        "label": "OVAM — Asbestos certificate conclusion",
+        "kind": "RULE_AUTHORITY",
+        "provider": "OVAM",
+        "human_url": ASBESTOS_OBSERVATION_SOURCE,
     },
     "COMMON_ASBESTOS": {
         "label": "OVAM — Common-parts certificate",

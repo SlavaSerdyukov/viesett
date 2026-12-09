@@ -12,6 +12,7 @@ from viesett.domain.base import Schema
 from viesett.domain.product import (
     DossierSnapshotResponse,
     PreviewResponse,
+    PurchaseIntent,
     SessionResponse,
     WebConfigResponse,
 )
@@ -147,4 +148,28 @@ async def context_answer(
 )
 async def context_clear(workspace_id: UUID, db: Db, user: UserId) -> DossierSnapshotResponse:
     await clear_answer(db, user, workspace_id)
+    return await dossier(db, user, workspace_id)
+
+
+class PurchaseContextRequest(Schema):
+    value: PurchaseIntent
+
+
+@router.post(
+    "/workspaces/{workspace_id}/context/PURCHASE_INTENT", response_model=DossierSnapshotResponse
+)
+async def purchase_context_answer(
+    workspace_id: UUID, data: PurchaseContextRequest, db: Db, user: UserId
+) -> DossierSnapshotResponse:
+    await record_answer(db, user, workspace_id, data.value, "PURCHASE_INTENT")
+    return await dossier(db, user, workspace_id)
+
+
+@router.delete(
+    "/workspaces/{workspace_id}/context/PURCHASE_INTENT", response_model=DossierSnapshotResponse
+)
+async def purchase_context_clear(
+    workspace_id: UUID, db: Db, user: UserId
+) -> DossierSnapshotResponse:
+    await clear_answer(db, user, workspace_id, "PURCHASE_INTENT")
     return await dossier(db, user, workspace_id)

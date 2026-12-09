@@ -6,10 +6,12 @@ import { TransactionContext } from "../TransactionContext";
 import type { DossierSnapshotResponse as Dossier } from "../contracts";
 import { kind, label, componentLabel } from "../copy";
 import { humanSourceUrl, providerSource } from "../sources";
+import { importantFindings } from "../print-presentation";
 export function Overview({ data }: { data: Dossier }) {
   const missing = data.requirements.filter(
     (r) => r.applicability === "REQUIRED" && r.presence !== "PRESENT",
   );
+  const attention = importantFindings(data);
   const gaps =
     data.co_ownership?.article_3_94_completeness.filter((c) =>
       ["MISSING", "PARTIAL", "UNPARSEABLE"].includes(c.status),
@@ -30,8 +32,8 @@ export function Overview({ data }: { data: Dossier }) {
               {data.findings.filter((f) => f.severity !== "INFO").length}
             </span>
           </div>
-          {data.findings.length ? (
-            data.findings.slice(0, 3).map((f) => (
+          {attention.length ? (
+            attention.slice(0, 3).map((f) => (
               <div className="attention-row" key={f.id}>
                 <span
                   className={`status-dot ${f.severity === "WARNING" ? "amber" : ""}`}

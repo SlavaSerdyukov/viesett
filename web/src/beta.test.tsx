@@ -155,6 +155,7 @@ it("asks only the structured date need and keeps its unverified meaning visible"
       question: "Do you know the signed deed date?",
       why_needed: "For a provisional timeline only.",
       answer_type: "DATE",
+      choices: {},
       affected_rule_codes: ["FL_EPC_RENOVATION"],
       source_preference: "A matched deed takes precedence.",
     },
@@ -169,6 +170,7 @@ it("asks only the structured date need and keeps its unverified meaning visible"
         value: "2026-02-28",
         authority: "UNVERIFIED" as const,
         evidence_id: "synthetic-answer",
+        review_needed: false,
       },
     ],
   };

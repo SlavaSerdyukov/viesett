@@ -16,6 +16,7 @@ from viesett.domain.coownership import CoSnapshot
 from viesett.domain.intelligence import (
     UNREADABLE_PAGE_STATES,
     AnalysisKind,
+    Association,
     AssociationStatus,
     ExtractedField,
     Requirement,
@@ -34,6 +35,14 @@ from viesett.domain.product import (
 )
 from viesett.domain.schemas import WorkspaceOut
 from viesett.domain.types import DocumentStatus
+from viesett.services.buyer_presentation import (
+    association_note,
+    document_action,
+    document_name,
+    finding_category,
+    finding_text,
+)
+from viesett.services.buyer_questions import TEMPLATES, epc_request, request
 from viesett.services.coownership import refresh_if_present
 from viesett.services.document_analysis import analysis_outdated
 from viesett.services.due_diligence import refresh_due_diligence
@@ -179,6 +188,17 @@ async def dossier(db: AsyncSession, user: UUID, workspace_id: UUID) -> DossierSn
         .order_by(DocumentAnalysis.document_id, DocumentAnalysis.generation.desc())
     )
     runs = {r.document_id: r for r in (await db.scalars(query)).all()}
+    kinds = {
+        d.id: r.effective_classification.value if (r := runs.get(d.id)) else d.document_kind.value
+        for d in docs
+    }
+    counts = Counter(document_name(kind) for kind in kinds.values())
+    names = {}
+    seen: Counter[str] = Counter()
+    for d in reversed(docs):
+        name = document_name(kinds[d.id])
+        seen[name] += 1
+        names[d.id] = f"{name} {seen[name]}" if counts[name] > 1 else name
     jobs = {
         job.document_id: job
         for job in await db.scalars(
@@ -257,7 +277,7 @@ async def dossier(db: AsyncSession, user: UUID, workspace_id: UUID) -> DossierSn
     }
 
     def citations(eids: list[UUID]) -> list[CitationResponse]:
-        values: dict[str, CitationResponse] = {}
+        values: dict[object, CitationResponse] = {}
         for eid in eids:
             e = by_evidence.get(eid)
             if not e:
@@ -267,7 +287,7 @@ async def dossier(db: AsyncSession, user: UUID, workspace_id: UUID) -> DossierSn
             page = int(raw_page) if isinstance(raw_page, int) and raw_page > 0 else None
             source = present_citation(
                 CitationResponse(
-                    label=document.original_filename
+                    label=names.get(document.id, document_name(document.document_kind.value))
                     if document
                     else "Official Flemish register"
                     if e.authority == "OFFICIAL"
@@ -291,7 +311,8 @@ async def dossier(db: AsyncSession, user: UUID, workspace_id: UUID) -> DossierSn
                     retrieved_at=e.source_retrieved_at or e.observed_at,
                 )
             )
-            values[source.model_dump_json()] = source
+            key = (document.id, page) if document else source.model_dump_json()
+            values.setdefault(key, source)
         return sorted(
             values.values(),
             key=lambda source: (
@@ -330,11 +351,12 @@ async def dossier(db: AsyncSession, user: UUID, workspace_id: UUID) -> DossierSn
             }[job.status]
         elif job and job.status == JobStatus.FAILED_TERMINAL:
             state = "FAILED"
-        assoc = (
-            associate([ExtractedField.model_validate(f) for f in r.fields], prop).status
+        match_details = (
+            associate([ExtractedField.model_validate(f) for f in r.fields], prop)
             if r
-            else "UNVERIFIED"
+            else Association(reason="Document not read")
         )
+        assoc = match_details.status
         if co:
             match = next((a for a in co.associations if a.document_id == d.id), None)
             if match:
@@ -367,7 +389,20 @@ async def dossier(db: AsyncSession, user: UUID, workspace_id: UUID) -> DossierSn
             if r and d.status == "READY"
             else (None, [])
         )
-        summary = [fact_label(str(f["key"])) + ": " + str(f["value"]) for f in safe_fields]
+        summary = [
+            fact_label(str(f["key"]).split(".")[-1]).capitalize() + ": " + str(f["value"])
+            for f in safe_fields
+        ]
+        if r and r.effective_classification == AnalysisKind.EPC:
+            names_by_key = {
+                "document.epc.energy_score": "Energy score",
+                "document.epc.issue_date": "Issue date",
+                "document.epc.valid_until": "Printed validity",
+            }
+            for field in r.fields:
+                if label := names_by_key.get(str(field["key"])):
+                    unit = " kWh/(m² year)" if label == "Energy score" else ""
+                    summary.append(f"{label}: {field['value']}{unit}")
         if r and r.effective_classification == AnalysisKind.FLOOD_REPORT:
             for field in r.fields:
                 if field.get("key") in {"document.flood.p_score", "document.flood.g_score"}:
@@ -387,11 +422,18 @@ async def dossier(db: AsyncSession, user: UUID, workspace_id: UUID) -> DossierSn
                 page_count=r.page_count if r and r.page_count else None,
                 unreadable_pages=unreadable,
                 filename=d.original_filename,
-                kind=r.effective_classification.value if r else d.document_kind.value,
+                display_name=names[d.id],
+                kind=kinds[d.id],
                 status=state,
                 association=str(assoc),
                 extraction_quality=quality,
                 missing_fields=missing,
+                association_note=association_note(
+                    kinds[d.id], match_details.model_copy(update={"status": assoc})
+                )
+                if r
+                else None,
+                next_action=document_action(kinds[d.id], state, missing, str(assoc)),
                 created_at=d.created_at,
                 analysis_id=r.id if r else None,
                 summary=summary,
@@ -417,10 +459,25 @@ async def dossier(db: AsyncSession, user: UUID, workspace_id: UUID) -> DossierSn
             )
         )
     findings = []
-    questions = []
+    requests: dict[str, QuestionResponse] = {}
+    summary_by_id = {d.id: d for d in summaries}
+    superseded = {doc.supersedes_document_id for doc in docs if doc.status == "READY"}
+    associated_findings = {}
+    soil_unresolved = any(
+        r.kind == "SOIL_CERTIFICATE" and r.applicability in {"CONDITIONAL", "UNKNOWN"}
+        for r in due.requirements
+    )
+    electrical_context = due.inputs.get("facts", {})
+    has_deed = isinstance(electrical_context, dict) and (
+        "transaction.authentic_deed_date" in electrical_context
+        and isinstance(electrical_context["transaction.authentic_deed_date"], dict)
+        and electrical_context["transaction.authentic_deed_date"].get("authority") != "UNVERIFIED"
+    )
     for f in raw_findings[:200]:
         group = finding_group(f.code)
-        role = "NOTARY" if group == "Co-ownership" else "SELLER"
+        document = next(
+            (summary_by_id[i] for i in f.provenance.document_ids if i in summary_by_id), None
+        )
         conclusion = next(
             (
                 c
@@ -433,10 +490,49 @@ async def dossier(db: AsyncSession, user: UUID, workspace_id: UUID) -> DossierSn
             (q for q in (co.questions if co else []) if conclusion and q.key == conclusion.key),
             None,
         )
-        next_step = (
-            question.question_text if question else f"Clarify with the {role.lower()}: " + f.summary
-        )
         sources = citations(f.evidence_ids)
+        intent: list[str] = []
+        if f.code == "BE_ELECTRICAL_NEGATIVE_SALE":
+            intent.append("electrical-works")
+            if f.severity == "REVIEW":
+                intent.append("electrical-purpose")
+            if f.severity == "REVIEW" or not has_deed:
+                intent.append("electrical-transfer")
+        elif f.code == "FL_ASBESTOS_ADVERSE_OBSERVATION":
+            if finding_category(f) == "DOCUMENTED_ISSUE":
+                intent.append("asbestos-measures")
+            if f.severity == "REVIEW" or (
+                f.provenance.observation
+                and f.provenance.observation.scope == "Certificate scope needs confirmation"
+            ):
+                intent.append("asbestos-certificate")
+        elif f.code == "FL_ASBESTOS_CONCLUSION_CONFLICT":
+            intent.append("asbestos-conflict")
+        elif f.code == "FL_ASBESTOS_VALIDITY":
+            intent.append("asbestos-certificate")
+        elif f.code in {"FL_SOIL_REQUIRED", "FL_SOIL_PARCEL_COVERAGE"}:
+            intent.append("soil-certificate")
+            if soil_unresolved:
+                intent.append("soil-transfer")
+        elif f.code == "FL_SOIL_RISK_GROUND":
+            intent.append("soil-risk")
+        elif f.code == "FL_EPC_RENOVATION":
+            intent.append("epc-transfer")
+        elif f.code == "DOCUMENT_PROPERTY_ASSOCIATION" and document:
+            associated_findings[document.id] = (f.id, sources)
+            if document.kind == "FLOOD_REPORT":
+                intent.append("flood-identity")
+        for key in intent:
+            request(requests, key, [s for s in sources if s.document_id], f.id)
+        next_step = (
+            question.question_text
+            if question
+            else TEMPLATES[intent[0]].en
+            if intent
+            else document.next_action
+            if document and document.next_action
+            else "Review the cited evidence and confirm any outstanding details."
+        )
         if f.provenance.official_source_reference:
             sources.append(
                 present_citation(
@@ -447,29 +543,43 @@ async def dossier(db: AsyncSession, user: UUID, workspace_id: UUID) -> DossierSn
                     )
                 )
             )
+        title, explanation = finding_text(f, document)
         findings.append(
             FindingResponse(
                 id=f.id,
                 code=f.code,
                 group=group,
                 severity=f.severity,
-                title=f.summary,
-                explanation=f.details or "Review the available source information.",
+                title=title,
+                explanation=explanation,
                 next_step=next_step,
                 sources=sources,
                 rule_version=f.provenance.version,
+                category=finding_category(f),
+                observation=f.provenance.observation,
             )
         )
-        if not question and f.severity != "INFO":
-            questions.append(
-                QuestionResponse(
-                    key=str(f.id),
-                    target_role=role,
-                    question_text=next_step,
-                    reason=f.details or f.summary,
-                    sources=sources,
-                )
-            )
+    supported_epcs = [
+        d
+        for d in summaries
+        if d.kind == "EPC" and d.id not in superseded and d.status == "ANALYZED"
+    ]
+    if not any(d.association == "MATCHED" and not d.missing_fields for d in supported_epcs):
+        for document in supported_epcs:
+            if selection := epc_request(document):
+                key, template = selection
+                ref, sources = associated_findings.get(document.id, (None, []))
+                if not sources:
+                    sources = [
+                        CitationResponse(
+                            kind="DOCUMENT",
+                            label=document.display_name,
+                            document_id=document.id,
+                            page=1,
+                        )
+                    ]
+                request(requests, key, sources, ref, template=template)
+    questions = list(requests.values())
     if co:
         questions.extend(
             QuestionResponse(
@@ -547,7 +657,7 @@ async def dossier(db: AsyncSession, user: UUID, workspace_id: UUID) -> DossierSn
         truncated=truncated or count > 500 or len(raw_findings) > 200,
         evaluation_date=due.evaluation_date,
         context_questions=missing_questions(due),
-        context_answers=await answers(db, workspace_id, prop.identity_revision),
+        context_answers=await answers(db, workspace_id, prop.identity_revision, due),
         last_updated=max(
             [workspace.updated_at, due.created_at]
             + [d.created_at for d in docs]

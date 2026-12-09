@@ -45,7 +45,13 @@ export function Requirements({
               ? ` · ${label(r.variant)}`
               : ""}
           </strong>
-          <p>{conditional ? conditionalExplanation(r) : r.reason}</p>
+          <p>
+            {r.applicability_basis === "BUYER_CONTEXT"
+              ? "Based on your planned purchase. Confirm whether this check applies."
+              : conditional
+                ? conditionalExplanation(r)
+                : r.reason}
+          </p>
           {conditional && (
             <p className="small">
               Not counted as a confirmed missing requirement.
@@ -81,11 +87,13 @@ export function Requirements({
           </p>
           {rows(required)}
         </>
-      ) : (
+      ) : items.some((r) => r.applicability === "REQUIRED") ? (
         <p>
           No confirmed required documents are missing from the checks
           established so far.
         </p>
+      ) : (
+        <p>Document requirements are still being established.</p>
       )}
       <h3>May apply</h3>
       {may.length ? (

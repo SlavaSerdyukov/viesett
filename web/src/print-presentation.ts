@@ -6,10 +6,16 @@ import type {
 import { componentLabel, date, kind, label } from "./copy";
 import { propertySources, ruleSource, sourcesForEvidence } from "./sources";
 
+const priority = {
+  DOCUMENTED_ISSUE: 0,
+  CONFLICTING_INFORMATION: 1,
+  MISSING_INFORMATION: 2,
+  NEEDS_CONFIRMATION: 3,
+};
 export const importantFindings = (data: Dossier) =>
-  data.findings.filter((f) =>
-    ["WARNING", "REVIEW", "BLOCKING_DATA_GAP"].includes(f.severity),
-  );
+  data.findings
+    .filter((f) => f.severity !== "INFO")
+    .sort((a, b) => (priority[a.category] ?? 3) - (priority[b.category] ?? 3));
 export const notaryQuestions = (data: Dossier) =>
   data.questions.filter((q) => q.target_role === "NOTARY");
 export const requirementName = (r: Requirement) =>
@@ -87,7 +93,7 @@ export function fullDossierSources(data: Dossier): CitationResponse[] {
     ...data.questions.flatMap((q) => q.sources),
     ...data.evidence.flatMap((e) => e.sources),
     ...data.documents.map((d): CitationResponse => ({
-      label: d.filename,
+      label: d.display_name || d.filename,
       kind: "DOCUMENT",
       document_id: d.id,
       page: null,

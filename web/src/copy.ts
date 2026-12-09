@@ -77,6 +77,15 @@ export const statusLabels: Record<string, string> = {
 export function label(code: string) {
   return statusLabels[code] ?? code.toLowerCase().replaceAll("_", " ");
 }
+export function associationLabel(code: string) {
+  const states: Record<string, string> = {
+    MATCHED: "Matched to this property",
+    UNVERIFIED: "Property association not confirmed",
+    POSSIBLE_MATCH: "Possible property match",
+    MISMATCH: "May relate to a different property",
+  };
+  return states[code] ?? label(code);
+}
 export function documentReadingStatus(status: string, quality?: string | null) {
   if (["QUEUED", "READING", "RETRY_SCHEDULED", "FAILED"].includes(status))
     return label(status);

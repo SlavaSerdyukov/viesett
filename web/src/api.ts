@@ -125,13 +125,13 @@ export const api = {
     }),
   demo: () => request<Dossier>("/development/demo-dossier", { method: "POST" }),
   dossier: (id: string) => request<Dossier>(`/workspaces/${id}/dossier`),
-  answerContext: (id: string, value: string) =>
-    request<Dossier>(`/workspaces/${id}/context/KNOWN_DEED_DATE`, {
+  answerContext: (id: string, value: string, code = "KNOWN_DEED_DATE") =>
+    request<Dossier>(`/workspaces/${id}/context/${code}`, {
       method: "POST",
       body: JSON.stringify({ value }),
     }),
-  clearContext: (id: string) =>
-    request<Dossier>(`/workspaces/${id}/context/KNOWN_DEED_DATE`, {
+  clearContext: (id: string, code = "KNOWN_DEED_DATE") =>
+    request<Dossier>(`/workspaces/${id}/context/${code}`, {
       method: "DELETE",
     }),
   refresh: (id: string) =>

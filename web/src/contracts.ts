@@ -2,6 +2,7 @@
 export type AnalysisKind = "UNKNOWN" | "EPC" | "ASBESTOS_CERTIFICATE" | "ELECTRICAL_INSPECTION" | "SOIL_CERTIFICATE" | "FLOOD_REPORT" | "SYNDIC_INFORMATION" | "AGM_MINUTES" | "EXTRAORDINARY_AGM_MINUTES" | "BASIS_DEED" | "CO_OWNERSHIP_REGULATIONS" | "INTERNAL_RULES" | "PERIODIC_CHARGE_STATEMENT" | "BALANCE_SHEET" | "CAPITAL_CALL" | "RESERVE_FUND_STATEMENT" | "OTHER_CO_OWNERSHIP_DOCUMENT";
 export type Applicability = "REQUIRED" | "CONDITIONAL" | "NOT_REQUIRED" | "UNKNOWN" | "NOT_YET_EFFECTIVE";
 export type AsbestosVariant = "PRIVATE_UNIT" | "COMMON_PARTS" | "COMMONLY_USED_PARTS" | "UNSPECIFIED";
+export type AssociationStatus = "MATCHED" | "POSSIBLE_MATCH" | "MISMATCH" | "UNVERIFIED";
 export type Authority = "OFFICIAL" | "DOCUMENTED" | "INFERRED" | "UNVERIFIED";
 export type BrowserSessionResponse = { "authenticated": boolean; "csrf_token": string; "expires_at": string; };
 export type CapitalCall = { "reference": string | null; "project_reference": string | null; "total": Money | null; "lot_specific_amount": Money | null; "lot": string | null; "due_date": string | null; "effective_date": string | null; "purpose": string | null; "fund_type": "WORKING_CAPITAL" | "RESERVE_CAPITAL" | "EXTRAORDINARY" | "UNKNOWN"; "covers_full_project": boolean; "evidence_ids": (string)[]; };
@@ -9,23 +10,24 @@ export type CitationResponse = { "label": string; "kind": "DOCUMENT" | "OFFICIAL
 export type CoOwnershipIdentity = { "association_name": string | null; "enterprise_number": string | null; "building_address": string | null; "syndic_name": string | null; "syndic_enterprise_number": string | null; "lot_identifier": string | null; "private_unit_designation": string | null; "ownership_share": Share | null; "attached_lots": (string)[]; "source_document_ids": (string)[]; "evidence_ids": (string)[]; };
 export type CoOwnershipSummaryResponse = { "co_ownership_status": string; "identity": CoOwnershipIdentity | null; "article_3_94_completeness": (PackageComponent)[]; "current_working_capital": MoneyObservation | null; "current_reserve_capital": MoneyObservation | null; "planned_works": (PlannedWork)[]; "capital_calls": (CapitalCall)[]; "pending_litigation": (Litigation)[]; "financial_exposure_estimates": (Exposure)[]; };
 export type CompletenessResponse = { "state": "COMPLETE" | "INCOMPLETE" | "BLOCKED_BY_MISSING_DATA" | "IN_PROGRESS"; "completed_count": number; "applicable_count": number; "percentage": number | null; "conditional_count": number; "basis": string; };
-export type ContextAnswerResponse = { "code": "KNOWN_DEED_DATE"; "value": string; "authority": "UNVERIFIED"; "evidence_id": string; };
+export type ContextAnswerResponse = { "code": "KNOWN_DEED_DATE" | "PURCHASE_INTENT"; "value": string | "PURCHASE" | "OTHER" | "NOT_SURE"; "authority": "UNVERIFIED"; "evidence_id": string; "review_needed": boolean; };
 export type Coverage = { "coverage_start": string; "coverage_end": string; "periods_present": (CoverageInterval)[]; "gaps": (CoverageInterval)[]; "basis": string; };
 export type CoverageInterval = { "start": string; "end": string; "evidence_ids": (string)[]; };
 export type DecisionStatus = "PROPOSED" | "APPROVED" | "REJECTED" | "POSTPONED" | "INFORMATION_ONLY" | "UNKNOWN";
-export type DocumentSummaryResponse = { "id": string; "filename": string; "kind": string; "status": string; "association": string; "extraction_quality": ExtractionQuality | null; "missing_fields": (string)[]; "created_at": string; "processing_since": string | null; "processing_started_at": string | null; "processing_completed_at": string | null; "job_status": JobStatus | null; "page_count": number | null; "unreadable_pages": number; "analysis_id": string | null; "summary": (string)[]; "can_view": boolean; "can_retry": boolean; "supported_kinds": (AnalysisKind)[]; };
+export type DocumentObservation = { "kind": AnalysisKind; "association": AssociationStatus; "scope": string; "issue_date": string | null; "valid_until": string | null; "currentness": "CURRENT_AS_PRINTED" | "VALIDITY_UNVERIFIED" | "HISTORICAL" | "FUTURE_DATED"; "authority": "DOCUMENTED"; };
+export type DocumentSummaryResponse = { "id": string; "filename": string; "display_name": string; "kind": string; "status": string; "association": string; "extraction_quality": ExtractionQuality | null; "missing_fields": (string)[]; "association_note": string | null; "next_action": string | null; "created_at": string; "processing_since": string | null; "processing_started_at": string | null; "processing_completed_at": string | null; "job_status": JobStatus | null; "page_count": number | null; "unreadable_pages": number; "analysis_id": string | null; "summary": (string)[]; "can_view": boolean; "can_retry": boolean; "supported_kinds": (AnalysisKind)[]; };
 export type DossierSnapshotResponse = { "schema_version": string; "workspace": WorkspaceOut; "is_demo": boolean; "property": PropertyView; "completeness": CompletenessResponse; "requirements": (Requirement)[]; "documents": (DocumentSummaryResponse)[]; "findings": (FindingResponse)[]; "findings_summary": Record<string, number>; "co_ownership": CoOwnershipSummaryResponse | null; "questions": (QuestionResponse)[]; "evidence": (EvidenceResponse)[]; "evidence_total": number; "truncated": boolean; "last_updated": string; "evaluation_date": string | null; "context_questions": (MissingContextQuestion)[]; "context_answers": (ContextAnswerResponse)[]; };
 export type EnrichmentStatus = "IN_PROGRESS" | "SUCCESS" | "NOT_APPLICABLE" | "SOURCE_UNAVAILABLE" | "MANUAL_OFFICIAL_LOOKUP_REQUIRED" | "INVALID_SOURCE_RESPONSE";
 export type EvidenceResponse = { "id": string; "key": string; "label": string; "value": string; "authority": Authority; "date": string | null; "effective_date": string | null; "sources": (CitationResponse)[]; };
 export type Exposure = { "planned_work_key": string; "status": "CALCULATED" | "UNKNOWN_ALLOCATION" | "INSUFFICIENT_BUDGET" | "CONFLICTING_INPUTS"; "gross_project_cost": Money | null; "explicit_project_funding": Money | null; "remaining_financing_basis": Money | null; "share": Share | null; "gross_proportional_amount": Money | null; "estimated_proportional_amount": Money | null; "exact_numerator": number | null; "exact_denominator": number | null; "confidence": "DOCUMENTED_INPUTS" | "INSUFFICIENT_INPUTS"; "assumptions": (string)[]; "source_evidence_ids": (string)[]; "calculation_version": string; "calculation_code": string; "category": "FINANCIAL_DERIVATION"; "reviewed_at": string; "authority": Authority; "legal_payment_responsibility": "UNDETERMINED"; };
 export type ExtractionQuality = "COMPLETE" | "PARTIAL" | "MINIMAL" | "OCR_REQUIRED" | "UNSUPPORTED" | "FAILED";
-export type FindingResponse = { "id": string; "code": string; "group": string; "severity": Severity; "title": string; "explanation": string; "next_step": string; "sources": (CitationResponse)[]; "rule_version": string | null; };
+export type FindingResponse = { "id": string; "code": string; "group": string; "severity": Severity; "title": string; "explanation": string; "next_step": string; "sources": (CitationResponse)[]; "rule_version": string | null; "category": "DOCUMENTED_ISSUE" | "MISSING_INFORMATION" | "NEEDS_CONFIRMATION" | "CONFLICTING_INFORMATION"; "observation": DocumentObservation | null; };
 export type FloodResult = { "status": "MANUAL_OFFICIAL_LOOKUP_REQUIRED" | "SOURCE_UNAVAILABLE" | "NOT_APPLICABLE"; "p_score": null; "g_score": null; "official_reference": string; "parcel_references": Record<string, string>; };
 export type HeritageMatch = { "official_id": string; "source_uri": string; "title": string; "category": string; "type_uri": string; "type_label": string; "classification": "DESIGNATION" | "INVENTORY_ONLY" | "OTHER"; "designation_status": string | null; "match_basis": string; "retrieved_at": string; };
 export type JobStatus = "QUEUED" | "RUNNING" | "SUCCEEDED" | "FAILED_RETRYABLE" | "FAILED_TERMINAL" | "CANCELLED";
 export type ListingPreview = { "status": "ADDRESS_FOUND" | "ADDRESS_REQUIRED" | "UNAVAILABLE" | "UNSUPPORTED_LINK" | "DISABLED"; "listing_url": string | null; "address_query": string | null; "authority": "UNVERIFIED"; };
 export type Litigation = { "subject_category": string; "status": string; "amount_in_dispute": Money | null; "effective_date": string | null; "evidence_ids": (string)[]; };
-export type MissingContextQuestion = { "code": "KNOWN_DEED_DATE"; "question": string; "why_needed": string; "answer_type": "DATE"; "affected_rule_codes": (string)[]; "source_preference": string; };
+export type MissingContextQuestion = { "code": "KNOWN_DEED_DATE" | "PURCHASE_INTENT"; "question": string; "why_needed": string; "answer_type": "DATE" | "CHOICE"; "choices": Record<string, string>; "affected_rule_codes": (string)[]; "source_preference": string; };
 export type Money = { "amount": string; "currency": "EUR" | "USD" | "GBP"; };
 export type MoneyObservation = { "concept": string; "money": Money; "effective_date": string | null; "context": string; "lot": string | null; "document_id": string; "evidence_ids": (string)[]; };
 export type PackageComponent = { "code": string; "status": PackageStatus; "reason": string; "evidence_ids": (string)[]; "coverage": Coverage | null; "legal_reference": string; "rule_version": string; };
@@ -37,9 +39,9 @@ export type Presence = "PRESENT" | "MISSING" | "UNUSABLE" | "EXPIRED" | "MISMATC
 export type PreviewChoice = { "address_id": string; "unit_id": string | null; "label": string; };
 export type PreviewResponse = { "status": "RESOLVED" | "NEEDS_SELECTION" | "NOT_FOUND" | "UPSTREAM_UNAVAILABLE"; "property": PropertyView; "choices": (PreviewChoice)[]; "truncated": boolean; "is_demo": boolean; };
 export type PropertyView = { "status": string; "query": string | null; "address": string | null; "address_id": string | null; "unit_id": string | null; "box": string | null; "parcels": (string)[]; "last_refreshed": string | null; "stale": boolean; "flood": FloodResult; "heritage": (HeritageMatch)[]; "sources": (SourceAttribution)[]; "source_states": (SourceState)[]; };
-export type QuestionResponse = { "key": string; "target_role": string; "question_text": string; "reason": string; "sources": (CitationResponse)[]; };
+export type QuestionResponse = { "key": string; "target_role": string; "question_text": string; "reason": string; "sources": (CitationResponse)[]; "question_text_nl": string | null; "finding_ids": (string)[]; "template_version": string | null; };
 export type Region = "FLANDERS";
-export type Requirement = { "kind": AnalysisKind; "variant": AsbestosVariant | null; "rule": RuleMetadata; "applicability": Applicability; "presence": Presence; "validity_status": "EXPLICIT_CURRENT" | "EXPIRED" | "UNVERIFIED"; "reason": string; "evidence_ids": (string)[]; "document_ids": (string)[]; "missing_parcels": (string)[]; "evaluation_date": string; };
+export type Requirement = { "kind": AnalysisKind; "variant": AsbestosVariant | null; "rule": RuleMetadata; "applicability": Applicability; "applicability_basis": "CONFIRMED" | "UNRESOLVED" | "BUYER_CONTEXT"; "presence": Presence; "validity_status": "EXPLICIT_CURRENT" | "EXPIRED" | "UNVERIFIED"; "reason": string; "evidence_ids": (string)[]; "document_ids": (string)[]; "missing_parcels": (string)[]; "evaluation_date": string; };
 export type RuleMetadata = { "code": string; "version": string; "jurisdiction": string; "effective_from": string; "effective_to": string | null; "reviewed_at": string; "official_source_name": string; "official_source_reference": string; };
 export type SessionResponse = { "token": string; "expires_in_seconds": number; };
 export type Severity = "INFO" | "REVIEW" | "WARNING" | "BLOCKING_DATA_GAP";
@@ -87,6 +89,12 @@ export const SOURCE_CATALOG = {
     "kind": "RULE_AUTHORITY",
     "provider": "OVAM",
     "human_url": "https://ovam.vlaanderen.be/heb-ik-een-asbestattest-nodig"
+  },
+  "ASBESTOS_CONCLUSION": {
+    "label": "OVAM \u2014 Asbestos certificate conclusion",
+    "kind": "RULE_AUTHORITY",
+    "provider": "OVAM",
+    "human_url": "https://ovam.vlaanderen.be/een-asbestattest-wat-nu"
   },
   "COMMON_ASBESTOS": {
     "label": "OVAM \u2014 Common-parts certificate",

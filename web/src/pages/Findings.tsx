@@ -3,6 +3,39 @@ import type {
   FindingResponse,
   DossierSnapshotResponse as Dossier,
 } from "../contracts";
+import { date } from "../copy";
+import { importantFindings } from "../print-presentation";
+
+const categories: Record<FindingResponse["category"], string> = {
+  DOCUMENTED_ISSUE: "Documented issue",
+  MISSING_INFORMATION: "Missing information",
+  NEEDS_CONFIRMATION: "Needs confirmation",
+  CONFLICTING_INFORMATION: "Conflicting information",
+};
+
+const currentness = {
+  CURRENT_AS_PRINTED: "Within the printed validity period",
+  HISTORICAL: "Printed validity expired",
+  FUTURE_DATED: "Printed issue date needs review",
+  VALIDITY_UNVERIFIED: "Current validity unverified",
+};
+
+export function ObservationDetails({
+  observation,
+}: {
+  observation: FindingResponse["observation"];
+}) {
+  if (!observation) return null;
+  return (
+    <p className="small">
+      {observation.scope} · {currentness[observation.currentness]}
+      {observation.issue_date && ` · Dated ${date(observation.issue_date)}`}
+      {observation.valid_until &&
+        ` · Printed validity until ${date(observation.valid_until)}`}
+    </p>
+  );
+}
+
 export function FindingCard({
   finding,
   wid,
@@ -14,10 +47,13 @@ export function FindingCard({
     <article className="panel finding-card">
       <div className="finding-top">
         <Badge status={finding.severity} />
-        <span className="small muted">{finding.group}</span>
+        <span className="small muted">
+          {categories[finding.category] ?? finding.group}
+        </span>
       </div>
       <h3>{finding.title}</h3>
       <p>{finding.explanation}</p>
+      <ObservationDetails observation={finding.observation} />
       <div className="clarify">
         <strong>What to clarify next</strong>
         <p>{finding.next_step}</p>
@@ -25,7 +61,7 @@ export function FindingCard({
       <details>
         <summary>Sources &amp; check details</summary>
         <Citations sources={finding.sources} wid={wid} />
-        <p className="small muted">
+        <p className="small muted technical-check">
           Check {finding.code} · version{" "}
           {finding.rule_version ?? "not supplied"}
         </p>
@@ -35,7 +71,11 @@ export function FindingCard({
 }
 
 export function Findings({ data }: { data: Dossier }) {
-  const groups = [...new Set(data.findings.map((f) => f.group))];
+  const ordered = [
+    ...importantFindings(data),
+    ...data.findings.filter((f) => f.severity === "INFO"),
+  ];
+  const groups = [...new Set(ordered.map((f) => f.group))];
   return (
     <>
       <PageIntro
@@ -46,7 +86,7 @@ export function Findings({ data }: { data: Dossier }) {
         groups.map((g) => (
           <section key={g}>
             <h2 className="group-title">{g}</h2>
-            {data.findings
+            {ordered
               .filter((f) => f.group === g)
               .map((f) => (
                 <FindingCard key={f.id} finding={f} wid={data.workspace.id} />

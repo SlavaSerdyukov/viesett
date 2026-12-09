@@ -46,6 +46,9 @@ def report_fields(page: TextPage, emit: EmitField, parse_date: DATE_FORMAT) -> N
             r"(?im)^[ \t]*(Afdeling[ \t]+\d{1,5}[ \t]+Sectie[ \t]+[A-Z]"
             r"[ \t]+Perceelnummer[ \t]+\d{1,4}/[0-9A-Z_]{1,10})[ \t]*$"
         ),
+        "parcel.division_code": (
+            r"(?im)^[ \t]*kadastraal afdelingsnummer[ \t]*:[ \t]*(\d{5})[ \t]*$"
+        ),
     }
     for key, pattern in labels.items():
         for match in re.finditer(pattern, page.text):

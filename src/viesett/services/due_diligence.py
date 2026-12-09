@@ -149,13 +149,21 @@ async def refresh_due_diligence(
                 or (e.authority == Authority.DOCUMENTED and e.document_id in matched_docs)
             )
         ]
-        if not candidates and key == "transaction.authentic_deed_date":
+        if not candidates and key in {
+            "transaction.authentic_deed_date",
+            "transaction.buyer_purchase_intent",
+        }:
             candidates = [
                 e
                 for e in evidence
                 if e.key == key
                 and e.authority == Authority.UNVERIFIED
-                and e.source_locator.get("method") == "user-transaction-context:1.0.0"
+                and e.source_locator.get("method")
+                == (
+                    "user-transaction-context:1.0.0"
+                    if key.endswith("_date")
+                    else "user-transaction-context:2.0.0"
+                )
                 and e.source_locator.get("identity_revision") == identity.identity_revision
                 and not identity.stale
             ]
@@ -178,6 +186,7 @@ async def refresh_due_diligence(
         tuple(inputs),
         frozenset(p.capakey for p in identity.parcels) if not identity.stale else frozenset(),
         facts,
+        frozenset(blocked_context_keys),
     )
     payload: dict[str, JsonValue] = {
         "evaluation_date": when.isoformat(),
@@ -193,8 +202,8 @@ async def refresh_due_diligence(
             }
             for key, f in facts.items()
         },
-        "context_input_policy": "user-transaction-context:1.0.0",
-        "blocked_context_keys": [key for key in blocked_context_keys],
+        "context_input_policy": "user-transaction-context:2.0.0",
+        "blocked_context_keys": [key for key in sorted(blocked_context_keys)],
         "documents": [
             {
                 "id": str(d.id),
@@ -280,6 +289,9 @@ async def refresh_due_diligence(
                     reviewed_at=conclusion.rule.reviewed_at,
                     official_source_name=conclusion.rule.official_source_name,
                     official_source_reference=conclusion.rule.official_source_reference,
+                    observation=conclusion.observation,
+                    document_ids=list(conclusion.document_ids),
+                    conflicting_sources=conclusion.conflicting_sources,
                 ),
             ),
         )

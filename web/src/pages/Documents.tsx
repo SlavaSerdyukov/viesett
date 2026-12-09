@@ -17,7 +17,7 @@ import type {
   DocumentSummaryResponse,
   DossierSnapshotResponse as Dossier,
 } from "../contracts";
-import { date, documentReadingStatus, kind } from "../copy";
+import { associationLabel, date, documentReadingStatus, kind } from "../copy";
 import { Requirements } from "../Requirements";
 import { activeDocumentJob } from "../polling";
 export function Documents({
@@ -171,9 +171,12 @@ export function Documents({
           <article className="panel document-row" key={d.id}>
             <FileText size={23} />
             <div className="document-info">
-              <h3>{d.filename}</h3>
+              <h3>{d.display_name || d.filename}</h3>
               <p>
-                {kind(d.kind)} · {date(d.created_at)}
+                {d.display_name && d.display_name !== d.filename
+                  ? d.filename
+                  : kind(d.kind)}{" "}
+                · {date(d.created_at)}
               </p>
               <div className="status-row">
                 <Badge
@@ -188,16 +191,14 @@ export function Documents({
                 />
                 <Badge
                   status={d.association}
-                  text={
-                    d.association === "UNVERIFIED"
-                      ? "Property association not confirmed"
-                      : undefined
-                  }
+                  text={associationLabel(d.association)}
                 />
               </div>
               {!!d.missing_fields?.length && (
                 <p>Could not read: {d.missing_fields.join(", ")}.</p>
               )}
+              {d.association_note && <p>{d.association_note}</p>}
+              {d.next_action && <p>{d.next_action}</p>}
               {activeDocumentJob(d.job_status) && (
                 <p>You can leave this page while Viesett reads the document.</p>
               )}

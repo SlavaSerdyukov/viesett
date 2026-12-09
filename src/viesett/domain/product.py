@@ -17,7 +17,12 @@ from viesett.domain.coownership import (
     PackageComponent,
     PlannedWork,
 )
-from viesett.domain.intelligence import AnalysisKind, ExtractionQuality, Requirement
+from viesett.domain.intelligence import (
+    AnalysisKind,
+    DocumentObservation,
+    ExtractionQuality,
+    Requirement,
+)
 from viesett.domain.jobs import JobStatus
 from viesett.domain.property import FloodResult, HeritageMatch, SourceAttribution, SourceState
 from viesett.domain.schemas import WorkspaceOut
@@ -88,11 +93,14 @@ class EvidenceResponse(Schema):
 class DocumentSummaryResponse(Schema):
     id: UUID
     filename: str
+    display_name: str = ""
     kind: str
     status: str
     association: str
     extraction_quality: ExtractionQuality | None = None
     missing_fields: list[str] = Field(default_factory=list)
+    association_note: str | None = None
+    next_action: str | None = None
     created_at: datetime
     processing_since: datetime | None = None
     processing_started_at: datetime | None = None
@@ -117,6 +125,10 @@ class FindingResponse(Schema):
     next_step: str
     sources: list[CitationResponse]
     rule_version: str | None = None
+    category: Literal[
+        "DOCUMENTED_ISSUE", "MISSING_INFORMATION", "NEEDS_CONFIRMATION", "CONFLICTING_INFORMATION"
+    ] = "NEEDS_CONFIRMATION"
+    observation: DocumentObservation | None = None
 
 
 class QuestionResponse(Schema):
@@ -125,6 +137,9 @@ class QuestionResponse(Schema):
     question_text: str
     reason: str
     sources: list[CitationResponse]
+    question_text_nl: str | None = None
+    finding_ids: list[UUID] = Field(default_factory=list)
+    template_version: str | None = None
 
 
 class CompletenessResponse(Schema):
@@ -136,14 +151,19 @@ class CompletenessResponse(Schema):
     basis: str = "Unweighted applicable required information checks; not a property risk score."
 
 
+ContextCode = Literal["KNOWN_DEED_DATE", "PURCHASE_INTENT"]
+PurchaseIntent = Literal["PURCHASE", "OTHER", "NOT_SURE"]
+
+
 class MissingContextQuestion(Schema):
-    code: Literal["KNOWN_DEED_DATE"] = "KNOWN_DEED_DATE"
+    code: ContextCode = "KNOWN_DEED_DATE"
     question: str = "Do you know the date of the signed authentic deed for this transfer?"
     why_needed: str = (
         "Only this transaction date is missing for a provisional EPC E/F timeline. "
         "Confirm it against the deed or with your notary."
     )
-    answer_type: Literal["DATE"] = "DATE"
+    answer_type: Literal["DATE", "CHOICE"] = "DATE"
+    choices: dict[str, str] = Field(default_factory=dict)
     affected_rule_codes: list[str] = Field(default_factory=lambda: ["FL_EPC_RENOVATION"])
     source_preference: str = (
         "Official or matched documentary information takes precedence. "
@@ -152,10 +172,11 @@ class MissingContextQuestion(Schema):
 
 
 class ContextAnswerResponse(Schema):
-    code: Literal["KNOWN_DEED_DATE"] = "KNOWN_DEED_DATE"
-    value: Date
+    code: ContextCode = "KNOWN_DEED_DATE"
+    value: Date | PurchaseIntent
     authority: Literal["UNVERIFIED"] = "UNVERIFIED"
     evidence_id: UUID
+    review_needed: bool = False
 
 
 class CoOwnershipSummaryResponse(Schema):

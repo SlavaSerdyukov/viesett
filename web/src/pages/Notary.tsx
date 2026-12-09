@@ -1,7 +1,9 @@
 import { Brand, Citations } from "../components";
 import { SourceAppendix } from "../SourceCitations";
 import { PrintActions, PrintDisclaimer } from "../PrintActions";
-import { date, label, money } from "../copy";
+import { associationLabel, date, label, money } from "../copy";
+import { ObservationDetails } from "./Findings";
+import { contextSummary } from "../TransactionContext";
 import {
   handoffSources,
   importantFindings,
@@ -16,6 +18,17 @@ export function NotaryHandoff({ data }: { data: Dossier }) {
   const matters = importantFindings(data),
     questions = notaryQuestions(data);
   const missing = missingInformation(data);
+  const attachments = data.documents.map((doc) => ({
+    doc,
+    pages: [
+      ...new Set(
+        matters
+          .flatMap((f) => f.sources)
+          .filter((source) => source.document_id === doc.id)
+          .flatMap((source) => (source.page ? [source.page] : [])),
+      ),
+    ].sort((a, b) => a - b),
+  }));
   const conditional = data.requirements.filter((r) =>
     ["CONDITIONAL", "UNKNOWN"].includes(r.applicability),
   );
@@ -31,7 +44,7 @@ export function NotaryHandoff({ data }: { data: Dossier }) {
   return (
     <main id="main" className="print-dossier notary-handoff">
       <PrintActions wid={data.workspace.id} notary />
-      <Brand />
+      <Brand linked={false} />
       <p className="eyebrow">
         Buyer property review · Prepared for notary review
         {data.is_demo ? " · DEMO DATA" : ""}
@@ -72,18 +85,22 @@ export function NotaryHandoff({ data }: { data: Dossier }) {
         <p>
           <strong>
             {data.completeness.percentage == null
-              ? "Coverage not established"
+              ? "Document requirements not yet established"
               : `${data.completeness.percentage}% information coverage`}
           </strong>{" "}
-          · {data.completeness.completed_count}/
-          {data.completeness.applicable_count} applicable checks complete ·{" "}
-          {Math.max(
-            0,
-            data.completeness.applicable_count -
-              data.completeness.completed_count,
+          {data.completeness.applicable_count > 0 && (
+            <>
+              · {data.completeness.completed_count}/
+              {data.completeness.applicable_count} applicable checks complete ·{" "}
+              {Math.max(
+                0,
+                data.completeness.applicable_count -
+                  data.completeness.completed_count,
+              )}{" "}
+              confirmed information gaps{" "}
+            </>
           )}{" "}
-          confirmed information gaps · {data.completeness.conditional_count}{" "}
-          open applicability checks
+          · {data.completeness.conditional_count} open applicability checks
         </p>
         <p>
           Completeness is information coverage, not a safety score. A data gap
@@ -104,6 +121,7 @@ export function NotaryHandoff({ data }: { data: Dossier }) {
             <article className="notary-matter" key={f.id}>
               <h3>{f.title}</h3>
               <p>{f.explanation}</p>
+              <ObservationDetails observation={f.observation} />
               <p>
                 <strong>Clarify:</strong>{" "}
                 {f.next_step
@@ -129,7 +147,11 @@ export function NotaryHandoff({ data }: { data: Dossier }) {
             ))}
           </ul>
         ) : (
-          <p>No confirmed gaps in the current applicable checks.</p>
+          <p>
+            {data.completeness.applicable_count
+              ? "No confirmed gaps in the current applicable checks."
+              : "Confirm which document requirements apply with your notary."}
+          </p>
         )}
         {!!conditional.length && (
           <>
@@ -151,13 +173,40 @@ export function NotaryHandoff({ data }: { data: Dossier }) {
         <section className="notary-context">
           <h2>Unverified buyer context</h2>
           {data.context_answers.map((a) => (
-            <p key={a.evidence_id}>
-              Buyer-provided signed deed date {date(a.value)}. Any provisional
-              timeline needs confirmation against the deed or with the notary.
-            </p>
+            <p key={a.evidence_id}>{contextSummary(a)}</p>
           ))}
         </section>
       )}
+      <section>
+        <h2>Documents to accompany this report</h2>
+        <p>Share the original PDFs separately with your notary.</p>
+        {attachments.length ? (
+          <ul>
+            {attachments.map(({ doc, pages }) => (
+              <li key={doc.id}>
+                <strong>{doc.display_name || doc.filename}</strong> ·{" "}
+                {associationLabel(doc.association)}.
+                {doc.association === "MATCHED" &&
+                  pages.length > 0 &&
+                  " Cited in the findings."}
+                {doc.association_note &&
+                  (doc.association !== "MATCHED" ||
+                    doc.kind === "FLOOD_REPORT") &&
+                  ` ${doc.association_note}`}
+                {pages.length > 0 && ` Relevant pages: ${pages.join(", ")}.`}
+              </li>
+            ))}
+          </ul>
+        ) : (
+          <p>No documents have been supplied.</p>
+        )}
+        {!!missing.length && (
+          <p>
+            See Missing documents / information above for the remaining items to
+            obtain.
+          </p>
+        )}
+      </section>
       {co && (
         <section className="notary-co">
           <h2>Co-ownership / planned works</h2>

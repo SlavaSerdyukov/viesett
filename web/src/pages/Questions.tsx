@@ -1,6 +1,9 @@
+import { useState } from "react";
+
 import { CopyButton, Citations, Empty, PageIntro } from "../components";
 import type { DossierSnapshotResponse as Dossier } from "../contracts";
 export function Questions({ data }: { data: Dossier }) {
+  const [language, setLanguage] = useState("en");
   const roles = ["SELLER", "AGENT", "SYNDIC", "NOTARY"];
   return (
     <>
@@ -14,15 +17,28 @@ export function Questions({ data }: { data: Dossier }) {
             <span>{data.questions.length} questions to clarify</span>
             <CopyButton
               text={data.questions
-                .map(
-                  (q) =>
-                    `${q.target_role}: ${q.question_text}\nWhy: ${q.reason}`,
+                .map((q) =>
+                  language === "nl" && q.question_text_nl
+                    ? q.question_text_nl
+                    : q.question_text,
                 )
                 .join("\n\n")}
             >
               Copy all questions
             </CopyButton>
           </div>
+          {data.questions.some((q) => q.question_text_nl) && (
+            <label className="question-language">
+              Request language{" "}
+              <select
+                value={language}
+                onChange={(e) => setLanguage(e.target.value)}
+              >
+                <option value="en">English</option>
+                <option value="nl">Nederlands</option>
+              </select>
+            </label>
+          )}
           {roles
             .filter((role) =>
               data.questions.some((q) => q.target_role === role),
@@ -34,12 +50,22 @@ export function Questions({ data }: { data: Dossier }) {
                   .filter((q) => q.target_role === role)
                   .map((q) => (
                     <article className="panel question" key={q.key}>
-                      <h3>{q.question_text}</h3>
+                      <h3>
+                        {language === "nl" && q.question_text_nl
+                          ? q.question_text_nl
+                          : q.question_text}
+                      </h3>
                       <p>
                         <strong>Why:</strong> {q.reason}
                       </p>
                       <Citations sources={q.sources} wid={data.workspace.id} />
-                      <CopyButton text={q.question_text}>
+                      <CopyButton
+                        text={
+                          language === "nl" && q.question_text_nl
+                            ? q.question_text_nl
+                            : q.question_text
+                        }
+                      >
                         Copy question
                       </CopyButton>
                     </article>

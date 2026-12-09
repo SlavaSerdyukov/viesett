@@ -59,14 +59,21 @@ export function Busy({
   );
 }
 
-export function Brand() {
-  return (
-    <Link className="brand" to="/" aria-label="Viesett home">
+export function Brand({ linked = true }: { linked?: boolean }) {
+  const mark = (
+    <>
       <span className="brand-icon">
         <House size={19} />
       </span>
       viesett<span className="brand-dot">.</span>
+    </>
+  );
+  return linked ? (
+    <Link className="brand" to="/" aria-label="Viesett home">
+      {mark}
     </Link>
+  ) : (
+    <span className="brand">{mark}</span>
   );
 }
 
@@ -203,22 +210,28 @@ export function Completeness({ value }: { value: CompletenessResponse }) {
           <div className="eyebrow">Information, not risk</div>
           <h2>Dossier completeness</h2>
         </div>
-        <span className="completion-number">
-          {value.percentage == null ? "—" : `${value.percentage}%`}
-        </span>
+        {value.percentage != null && (
+          <span className="completion-number">{value.percentage}%</span>
+        )}
       </div>
-      <progress
-        aria-label="Dossier completeness"
-        value={value.completed_count}
-        max={Math.max(1, value.applicable_count)}
-      />
-      <div className="completion-foot">
-        <strong>
-          {value.completed_count} of {value.applicable_count} applicable checks
-          complete
-        </strong>
-        <span>{label(value.state)}</span>
-      </div>
+      {value.applicable_count > 0 ? (
+        <>
+          <progress
+            aria-label="Dossier completeness"
+            value={value.completed_count}
+            max={Math.max(1, value.applicable_count)}
+          />
+          <div className="completion-foot">
+            <strong>
+              {value.completed_count} of {value.applicable_count} applicable
+              checks complete
+            </strong>
+            <span>{label(value.state)}</span>
+          </div>
+        </>
+      ) : (
+        <strong>Document requirements not yet established</strong>
+      )}
       <p className="small muted">
         {value.conditional_count
           ? `${value.conditional_count} conditional checks await applicability information and are excluded from the percentage. `

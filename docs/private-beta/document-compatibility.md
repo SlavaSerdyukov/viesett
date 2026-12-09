@@ -2,6 +2,8 @@
 
 M7 evaluated four authorized PDFs and observed one unreadable text layer. M7.1 reevaluated the same PDFs with [page-aware local OCR](../document-intelligence/ocr-production.md). See the [M7.1 report](../implementation-report-m7-1.md) for counts and remaining compatibility limits.
 
+M8 extends bounded reading of the residential EPC cover and Waterinfo parcel references. The buyer dossier distinguishes document readings, findings and transaction applicability. Its portable print view uses document names and page references. The source PDFs stay in private storage and can be shared separately by the buyer. See the [M8 source review](../rules/source-review-2026-12-08-m8.md).
+
 Keep documents and manifests under the gitignored `.local/evaluation-corpus/` (or another subdirectory of repository `.local/`). The evaluator has no account/database/provider client and never uploads files. It uses the existing bounded isolated PDF parser/classifier/extractors; transient page text is not written to reports/logs. Inputs must be entitled/authorized, locally vetted material as described in [the evaluation guide](evaluation-guide.md). This tool is not a replacement for production upload safety.
 
 `manifest.json` example, containing only local opaque IDs and expected field **names**, never expected personal values:

@@ -27,6 +27,25 @@ def address_parts(value: str) -> tuple[str, str, str | None, str] | None:
     return normalize(street), normalize(number), normalize(box) if box else None, postal
 
 
+def flood_parcel_references(fields: list[ExtractedField]) -> tuple[set[str], bool]:
+    """Assemble a key only from explicit, independently labelled components."""
+    references = {
+        str(f.value).upper() for f in fields if f.key == "document.flood.parcel_section_number"
+    }
+    divisions = {str(f.value) for f in fields if f.key == "document.flood.parcel.division_code"}
+    if len(references) != 1 or len(divisions) != 1:
+        return set(), bool(references and len(divisions) > 0) or len(references) > 1
+    division = next(iter(divisions))
+    components = re.fullmatch(
+        r"AFDELING\s+\d{1,5}\s+SECTIE\s+([A-Z])\s+PERCEELNUMMER\s+"
+        r"(\d{4}/\d{2}[A-Z_0]\d{3})",
+        next(iter(references)),
+    )
+    if components and re.fullmatch(r"[0-9]{5}", division):
+        return {division + components[1] + components[2]}, False
+    return set(), True
+
+
 def associate(fields: list[ExtractedField], snapshot: PropertySnapshot) -> Association:
     revision = snapshot.identity_revision
     default = {"identity_revision": revision}
@@ -39,14 +58,30 @@ def associate(fields: list[ExtractedField], snapshot: PropertySnapshot) -> Assoc
     address = snapshot.address
     official_parcels = {p.capakey for p in snapshot.parcels}
     parcels = {str(f.value) for f in fields if f.key.endswith(".parcel.capakey")}
-    matched = sorted(parcels & official_parcels)
+    components, ambiguous = flood_parcel_references(fields)
+    comparison = parcels | components
+    flood = any(f.key.startswith("document.flood.") for f in fields)
+    ambiguous = ambiguous or (flood and len(comparison) > 1)
+    matched = sorted(comparison & official_parcels)
     statuses = []
     signals = []
-    if parcels and official_parcels:
+    if comparison and official_parcels:
         statuses.append(
-            AssociationStatus.MATCHED if parcels <= official_parcels else AssociationStatus.MISMATCH
+            AssociationStatus.MATCHED
+            if comparison <= official_parcels and not (parcels and components - parcels)
+            else AssociationStatus.MISMATCH
         )
-        signals.append("exact_capakey" if matched else "different_capakey")
+        signals.append(
+            "exact_capakey"
+            if parcels & official_parcels
+            else "exact_labelled_cadastral_components"
+            if matched
+            else "different_capakey"
+        )
+    elif any(f.key == "document.flood.parcel_section_number" for f in fields):
+        signals.append(
+            "ambiguous_cadastral_reference" if ambiguous else "short_cadastral_reference"
+        )
     for f in fields:
         if not f.key.endswith(".address"):
             continue
@@ -77,6 +112,9 @@ def associate(fields: list[ExtractedField], snapshot: PropertySnapshot) -> Assoc
     if boxes and boxes != {normalize(address.box_number or "")}:
         statuses.append(AssociationStatus.MISMATCH)
         signals.append("different_explicit_box")
+    if ambiguous and statuses:
+        statuses.append(AssociationStatus.POSSIBLE_MATCH)
+        signals.append("ambiguous_cadastral_reference")
     status = AssociationStatus.UNVERIFIED
     if AssociationStatus.MISMATCH in statuses:
         status = AssociationStatus.MISMATCH
