@@ -1,0 +1,154 @@
+.assistant {
+  overflow-wrap: anywhere;
+  max-width: 920px;
+}
+.assistant > [tabindex="-1"]:focus-visible {
+  outline: 2px solid #72977f;
+  outline-offset: 6px;
+  border-radius: 6px;
+}
+.assistant-bar,
+.assistant-tools,
+.assistant-source {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+.assistant-bar {
+  justify-content: space-between;
+}
+.assistant select {
+  width: auto;
+  min-width: 0;
+  max-width: 100%;
+  padding: 8px 12px;
+  border: 1px solid var(--border);
+  border-radius: 7px;
+  background: white;
+  color: var(--forest);
+}
+.assistant-tools {
+  margin-block: 18px;
+  border-block: 1px solid var(--border);
+  padding-block: 14px;
+  column-gap: 20px;
+}
+.assistant-tools select {
+  flex: 1 1 190px;
+}
+.assistant-mode,
+.assistant-source,
+.assistant small {
+  font-size: 13px;
+  color: #51655c;
+}
+.assistant-prompts {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(240px, 100%), 1fr));
+  gap: 10px;
+}
+.assistant-prompts button {
+  padding: 13px 15px;
+  text-align: left;
+  background: #f4f7f1;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  color: var(--forest);
+}
+.assistant-prompts button:hover {
+  background: #e8efe2;
+}
+.assistant-input {
+  display: block;
+  margin-top: 22px;
+}
+.assistant-input textarea {
+  display: block;
+  width: 100%;
+  min-height: 84px;
+  resize: vertical;
+  margin: 8px 0 12px;
+  padding: 12px 15px;
+  border: 1px solid #879d92;
+  border-radius: 8px;
+  color: inherit;
+}
+.assistant-input small {
+  flex: 1 1 230px;
+}
+.assistant-turn {
+  padding: 8px 0 18px;
+}
+.assistant-turn h3 {
+  margin: 0 0 20px auto;
+  background: #edf2e8;
+  width: fit-content;
+  max-width: 90%;
+  padding: 12px 18px;
+  border-radius: 12px 12px 2px 12px;
+  line-height: 1.55;
+}
+.assistant-claim {
+  border-left: 3px solid #72977f;
+  padding: 4px 16px;
+  margin: 16px 0;
+}
+.assistant-authority {
+  font-weight: 600;
+  color: var(--forest);
+  font-size: 13px;
+}
+.assistant-source {
+  margin-top: 5px;
+  gap: 6px 18px;
+}
+.assistant a {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.assistant-source a {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+.assistant-source svg {
+  flex: none;
+}
+.assistant-uncertain {
+  padding: 14px 18px;
+  background: #fcf7ed;
+  color: #6b461c;
+  border-radius: 8px;
+  margin: 18px 0;
+}
+.assistant-turn ul {
+  margin: 6px 0 16px;
+  padding-left: 20px;
+}
+.assistant-uncertain ul {
+  margin-bottom: 0;
+}
+.assistant-turn blockquote {
+  margin: 10px 0 0;
+  padding-left: 16px;
+  border-left: 2px solid var(--border);
+}
+@media (max-width: 600px) {
+  .assistant-tools select,
+  .assistant-input .button {
+    flex-basis: 100%;
+  }
+  .assistant-tools {
+    gap: 10px 15px;
+  }
+  .assistant .button {
+    white-space: normal;
+  }
+  .assistant-source {
+    display: grid;
+  }
+  .assistant-bar select {
+    font-size: 13px;
+  }
+}

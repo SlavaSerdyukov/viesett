@@ -6,6 +6,7 @@ from sqlalchemy import delete, select, update
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from viesett.db.assistant_models import BuyerConversation
 from viesett.db.coownership_models import CoOwnershipEvaluation
 from viesett.db.intelligence_models import (
     DocumentAnalysis,
@@ -111,6 +112,9 @@ async def delete_document(
 ) -> None:
     await owned_workspace(db, user_id, workspace_id, lock=True)
     document = await owned_document(db, user_id, workspace_id, document_id)
+    await db.execute(
+        delete(BuyerConversation).where(BuyerConversation.workspace_id == workspace_id)
+    )
     keys = await queue_objects(db, [document])
     # Shared rule predicates can depend indirectly on a removed source. Resolve
     # all managed current conclusions before erasing their private input snapshots;

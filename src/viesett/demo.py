@@ -14,4 +14,6 @@ def create_demo_app() -> FastAPI:
         settings = settings.model_copy(
             update={"storage_root": PROJECT_ROOT / ".local" / "demo-objects"}
         )
+    if "assistant_provider" not in settings.model_fields_set:
+        settings.assistant_provider = "simulated"
     return create_app(settings)

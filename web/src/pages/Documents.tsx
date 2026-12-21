@@ -287,8 +287,9 @@ export function Documents({
       {removing && (
         <Modal title="Delete this document?" close={() => setRemoving(null)}>
           <p>
-            {removing.filename} and its derived evidence will be removed.
-            Findings and completeness will update from the remaining sources.
+            {removing.filename} and its derived evidence will be removed. This
+            also clears all assistant conversations for this dossier. Findings
+            and completeness will update from the remaining sources.
           </p>
           <button
             className="button"

@@ -2,6 +2,7 @@ import argparse
 import asyncio
 import json
 
+from viesett.assistant.service import purge_assistant
 from viesett.core.config import Settings
 from viesett.db.session import create_engine, session_factory
 from viesett.integrations.smoke import live_source_smoke
@@ -28,6 +29,7 @@ async def run(command: str, settings: Settings) -> None:
                 # Explicit, one-time credential issuance to the terminal, never application logs.
                 print(json.dumps({"account_id": str(account.id), "token": token}))
             else:
+                await purge_assistant(db, settings)
                 storage = LocalPrivateStorage(settings.storage_root)
                 archived = await purge_archived(db, storage, settings.archived_retention_days)
                 objects = await purge_objects(db, storage)

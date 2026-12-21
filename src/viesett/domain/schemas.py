@@ -5,6 +5,7 @@ from uuid import UUID
 
 from pydantic import Field, model_validator
 
+from viesett.assistant.contracts import Conversation
 from viesett.domain.base import Schema as Schema
 from viesett.domain.coownership import CoSnapshot
 from viesett.domain.intelligence import AnalysisOut, DocumentObservation, EvaluationOut
@@ -235,6 +236,7 @@ class AccountOut(Schema):
 
 
 class ExportOut(Schema):
+    assistant_conversations: list[Conversation] = Field(default_factory=list)
     account: AccountOut
     policy_acknowledgements: list[AcknowledgementOut]
     workspaces: list[WorkspaceOut]

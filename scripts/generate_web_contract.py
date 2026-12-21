@@ -8,6 +8,7 @@ from typing import Any
 from pydantic import BaseModel
 
 from viesett.api.browser_routes import BrowserSessionResponse
+from viesett.assistant.contracts import AssistantHome, Conversation
 from viesett.domain.listing import ListingPreview
 from viesett.domain.product import (
     DossierSnapshotResponse,
@@ -53,6 +54,8 @@ def ts(schema: dict[str, Any]) -> str:
 def main() -> None:
     definitions = {}
     models: list[type[BaseModel]] = [
+        AssistantHome,
+        Conversation,
         BrowserSessionResponse,
         ListingPreview,
         DossierSnapshotResponse,

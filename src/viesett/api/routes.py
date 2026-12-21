@@ -334,8 +334,8 @@ async def upload_guidance() -> dict[str, str | list[str]]:
 
 
 @router.get("/me/export", response_model=ExportOut)
-async def get_export(db: Db, user: UserId) -> ExportOut:
-    return await export_user(db, user)
+async def get_export(request: Request, db: Db, user: UserId) -> ExportOut:
+    return await export_user(db, user, runtime(request).settings)
 
 
 @router.delete("/me", status_code=204)

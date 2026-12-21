@@ -8,6 +8,7 @@ import {
   Layers,
   ListChecks,
   MessageSquare,
+  MessagesSquare,
   ShieldCheck,
   ChevronRight,
   Printer,
@@ -22,6 +23,7 @@ import { Documents } from "./Documents";
 import { Findings } from "./Findings";
 import { CoOwnership } from "./CoOwnership";
 import { Questions } from "./Questions";
+import { Assistant } from "./Assistant";
 import { Evidence } from "./Evidence";
 import { PreviewCard } from "./Start";
 import type { PreviewResponse } from "../contracts";
@@ -31,6 +33,7 @@ import { activeDocumentJob, processingInterval } from "../polling";
 import { DeleteDossier } from "../DeleteDossier";
 const sections = [
   ["overview", "Overview", House],
+  ["assistant", "Assistant", MessagesSquare],
   ["documents", "Documents", FileText],
   ["findings", "Findings", ListChecks],
   ["co-ownership", "Co-ownership", Layers],
@@ -43,6 +46,9 @@ export function DossierPage({ maxBytes }: { maxBytes: number }) {
     client = useQueryClient(),
     access = useAccess();
   const failures = useRef(0);
+  const [assistantLanguage, setAssistantLanguage] = useState(
+    navigator.language.startsWith("nl") ? "nl" : "en",
+  );
   const observation = useRef({ id, started: 0 });
   const q = useQuery({
     queryKey: ["dossier", id],
@@ -152,7 +158,9 @@ export function DossierPage({ maxBytes }: { maxBytes: number }) {
           {sections.map(([path, title, Icon]) => (
             <NavLink key={path} to={`/workspaces/${id}/${path}`}>
               <Icon size={18} />
-              {title}
+              {path === "assistant" && assistantLanguage === "nl"
+                ? "Assistent"
+                : title}
               {path === "findings" && data.findings.length > 0 && (
                 <span className="nav-count">{data.findings.length}</span>
               )}
@@ -300,6 +308,13 @@ export function DossierPage({ maxBytes }: { maxBytes: number }) {
           )}
           {section === "overview" ? (
             <Overview data={data} />
+          ) : section === "assistant" ? (
+            <Assistant
+              key={id}
+              wid={id}
+              revision={data.last_updated}
+              onLanguage={setAssistantLanguage}
+            />
           ) : section === "documents" ? (
             <Documents data={data} maxBytes={maxBytes} />
           ) : section === "findings" ? (

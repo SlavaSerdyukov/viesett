@@ -77,6 +77,27 @@ async def seed_demo(db: AsyncSession, user: UUID, context: Runtime) -> UUID:
         db, user, ResolutionRequest(query="Teststraat 42, 9000 Gent"), context
     )
     await refresh_enrichment(db, user, wid, context.sources, context.settings)
+    if context.settings.assistant_provider == "simulated":
+        from viesett.demo_documents import ASBESTOS
+
+        for label, content in [
+            ("Asbestos", ASBESTOS),
+            (
+                "Waterinfo",
+                "Overstromingsrapport 12/11/2026\nIdentificatie perceel en gebouwen\n"
+                "Perceelscore (P-score): B\nGebouwenscore (G-score): C\nwaterinfo.be\n",
+            ),
+        ]:
+            await intake(
+                db,
+                user,
+                wid,
+                text_pdf(content),
+                label + " demo.pdf",
+                "application/pdf",
+                context,
+                inline_demo=True,
+            )
     for filename, text in [
         ("EPC demo.pdf", EPC),
         ("Electrical demo.pdf", ELECTRICAL),

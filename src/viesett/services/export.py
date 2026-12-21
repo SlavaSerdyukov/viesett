@@ -4,6 +4,9 @@ from fastapi import HTTPException
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from viesett.assistant.service import active, conversation
+from viesett.core.config import Settings
+from viesett.db.assistant_models import BuyerConversation
 from viesett.db.coownership_models import CoOwnershipEvaluation
 from viesett.db.intelligence_models import DocumentAnalysis, DueDiligenceEvaluation
 from viesett.db.models import (
@@ -31,7 +34,7 @@ from viesett.services.property_snapshot import resolution_out, snapshot
 from viesett.services.workspace_labels import label_workspaces
 
 
-async def export_user(db: AsyncSession, user_id: UUID) -> ExportOut:
+async def export_user(db: AsyncSession, user_id: UUID, config: Settings) -> ExportOut:
     account = await db.get(Account, user_id)
     if account is None:
         raise HTTPException(404, "Not found")
@@ -68,6 +71,12 @@ async def export_user(db: AsyncSession, user_id: UUID) -> ExportOut:
         )
     ).all()
     return ExportOut(
+        assistant_conversations=[
+            conversation(chat)
+            for chat in await db.scalars(
+                active(config).where(BuyerConversation.workspace_id.in_(ids))
+            )
+        ],
         co_ownership_evaluations=[
             CoSnapshot.model_validate(row.result)
             for row in (

@@ -1,0 +1,76 @@
+from datetime import datetime
+from typing import Literal
+from uuid import UUID
+
+from pydantic import Field
+
+from viesett.domain.base import Schema
+from viesett.domain.types import Authority
+
+Language = Literal["en", "nl"]
+Mode = Literal["disabled", "simulated", "openai"]
+
+
+class Ask(Schema):
+    question: str = Field(min_length=1, max_length=1500)
+    notice: str | None = Field(default=None, max_length=64)
+
+
+class NewConversation(Schema):
+    language: Language = "en"
+
+
+class AssistantSource(Schema):
+    label: str
+    document_id: UUID | None = None
+    document_type: str | None = None
+    page: int | None = None
+    human_url: str | None = None
+    attribution: str | None = None
+    association: str | None = None
+
+
+class Claim(Schema):
+    text: str
+    authority: Authority
+    source: AssistantSource
+
+
+class Answer(Schema):
+    summary: str
+    claims: list[Claim]
+    uncertainties: list[str]
+    actions: list[str]
+    buyer_questions: list[str]
+    follow_up: str | None
+    simulated: bool
+
+
+class Turn(Schema):
+    question: str
+    answer: Answer
+    created_at: datetime
+    stale: bool
+
+
+class ConversationInfo(Schema):
+    id: UUID
+    language: Language
+    updated_at: datetime
+    title: str
+
+
+class Conversation(ConversationInfo):
+    workspace_id: UUID
+    turns: list[Turn]
+
+
+class AssistantHome(Schema):
+    mode: Mode
+    notice: str | None
+    processor: str | None
+    region: str | None
+    retention_days: int
+    question_limit: int
+    suggestions: list[str]
+    conversations: list[ConversationInfo]

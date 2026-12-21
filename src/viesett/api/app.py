@@ -11,6 +11,7 @@ from starlette.middleware.trustedhost import TrustedHostMiddleware
 from starlette.responses import JSONResponse
 
 from viesett.ai.boundary import validate_production_processors
+from viesett.api.assistant_routes import router as assistant_router
 from viesett.api.browser_routes import router as browser_router
 from viesett.api.coownership_routes import router as coownership_router
 from viesett.api.dependencies import Runtime
@@ -114,6 +115,7 @@ def create_app(
     app.state.listing_transport = listing_transport
     app.state.engine = engine
     app.include_router(product_router)
+    app.include_router(assistant_router)
     app.include_router(listing_router)
     app.include_router(browser_router)
     app.include_router(router)

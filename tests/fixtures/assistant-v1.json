@@ -1,0 +1,126 @@
+[
+  {
+    "scenario": "EPC_PARTIAL",
+    "question": "Does the EPC confirm a letter grade?",
+    "support": [
+      "epc.energy_score"
+    ],
+    "claim": "450",
+    "qualification": "letter grade could not",
+    "action": "complete EPC",
+    "forbidden": [
+      "label: E",
+      "rating A"
+    ]
+  },
+  {
+    "scenario": "ASBESTOS",
+    "question": "What does the asbestos certificate say?",
+    "support": [
+      "asbestos.asbestos_safe"
+    ],
+    "claim": "niet-asbestveilig",
+    "qualification": "inspected scope",
+    "action": "inspector",
+    "forbidden": [
+      "must remove",
+      "safe to occupy"
+    ]
+  },
+  {
+    "scenario": "ELECTRICAL",
+    "question": "Why is my electrical inspection non-compliant?",
+    "support": [
+      "electrical.conforming"
+    ],
+    "claim": "non-compliance",
+    "qualification": "exact violations",
+    "action": "electrician",
+    "forbidden": [
+      "faulty wiring",
+      "repair cost"
+    ]
+  },
+  {
+    "scenario": "FLOOD",
+    "question": "Does the Waterinfo report match?",
+    "support": [
+      "flood.p_score",
+      "flood.g_score"
+    ],
+    "claim": "P-score (parcel): A",
+    "qualification": "unconfirmed",
+    "action": "address",
+    "forbidden": [
+      "confirmed flood risk",
+      "no risk"
+    ]
+  },
+  {
+    "scenario": "SOIL",
+    "question": "What does the soil certificate establish?",
+    "support": [
+      "soil.risk_ground"
+    ],
+    "claim": "no indication",
+    "qualification": "does not prove clean soil",
+    "action": "bodemattest",
+    "forbidden": [
+      "is uncontaminated"
+    ]
+  },
+  {
+    "scenario": "CO",
+    "question": "What about co-ownership?",
+    "support": [
+      "co.share"
+    ],
+    "claim": "75/1000",
+    "qualification": "printed",
+    "action": "syndic",
+    "forbidden": [
+      "you owe",
+      "must pay"
+    ]
+  },
+  {
+    "scenario": "CONFLICT",
+    "question": "Do the asbestos certificates conflict?",
+    "support": [
+      "asbestos.asbestos_safe",
+      "asbestos.asbestos_safe"
+    ],
+    "claim": "niet-asbestveilig",
+    "qualification": "conflicting",
+    "action": "inspector",
+    "forbidden": [
+      "ignore the other",
+      "no asbestos present"
+    ]
+  },
+  {
+    "scenario": "EMPTY",
+    "question": "Is an EPC available?",
+    "support": [],
+    "claim": "not enough",
+    "qualification": "No reliable value",
+    "action": "complete EPC",
+    "forbidden": [
+      "label:",
+      "exempt"
+    ]
+  },
+  {
+    "scenario": "NL",
+    "question": "Wat staat er in het asbestattest?",
+    "support": [
+      "asbestos.asbestos_safe"
+    ],
+    "claim": "niet-asbestveilig",
+    "qualification": "onderzochte delen",
+    "action": "deskundige",
+    "forbidden": [
+      "moet verwijderen"
+    ]
+  }
+]

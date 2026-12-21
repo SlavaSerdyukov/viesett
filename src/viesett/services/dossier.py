@@ -142,7 +142,9 @@ async def source_signature(db: AsyncSession, workspace_id: UUID) -> str:
     return digest.hexdigest()
 
 
-async def dossier(db: AsyncSession, user: UUID, workspace_id: UUID) -> DossierSnapshotResponse:
+async def dossier(
+    db: AsyncSession, user: UUID, workspace_id: UUID, *, keep_lock: bool = False
+) -> DossierSnapshotResponse:
     # Existing refresh services are idempotent and hold workspace locks. Recheck
     # their input hashes under the final read lock to avoid composing generations.
     for _ in range(3):
@@ -666,5 +668,6 @@ async def dossier(db: AsyncSession, user: UUID, workspace_id: UUID) -> DossierSn
             + [s.last_attempt_at for s in prop.source_states if s.last_attempt_at]
         ),
     )
-    await db.commit()
+    if not keep_lock:
+        await db.commit()
     return result

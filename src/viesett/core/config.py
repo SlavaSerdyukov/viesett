@@ -14,6 +14,22 @@ class Settings(BaseSettings):
     )
 
     environment: Literal["development", "test", "production"] = "development"
+    assistant_provider: Literal["disabled", "simulated", "openai"] = "disabled"
+    assistant_model: str = Field(default="", max_length=100)
+    assistant_api_key: SecretStr | None = None
+    assistant_processor: str = Field(default="", max_length=120)
+    assistant_retention_reviewed: bool = False
+    assistant_retention_days: int = Field(default=30, ge=1, le=180)
+    assistant_question_limit: int = Field(default=600, ge=20, le=1500)
+    assistant_context_bytes: int = Field(default=6000, ge=128, le=24000)
+    assistant_evidence_limit: int = Field(default=12, ge=1, le=32)
+    assistant_history_limit: int = Field(default=3, ge=0, le=10)
+    assistant_output_tokens: int = Field(default=512, ge=64, le=2048)
+    assistant_output_bytes: int = Field(default=8192, ge=256, le=24000)
+    assistant_timeout_seconds: float = Field(default=15, gt=0, le=45)
+    assistant_requests_per_hour: int = Field(default=30, ge=1, le=300)
+    assistant_daily_tokens: int = Field(default=100000, ge=1, le=1000000)
+    assistant_concurrency: int = Field(default=1, ge=1, le=4)
     database_url: SecretStr = SecretStr(
         "postgresql+asyncpg://viesett:development-only@localhost:5432/viesett"
     )

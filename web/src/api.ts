@@ -7,6 +7,8 @@ import type {
   WorkspaceOut,
   BrowserSessionResponse,
   ListingPreview,
+  AssistantHome,
+  Conversation,
 } from "./contracts";
 let token: string | null = null;
 let browserSessions = false;
@@ -90,6 +92,26 @@ export type Selection = {
   selected_building_unit_object_id?: string;
 };
 export const api = {
+  assistant: (id: string, language: Conversation["language"]) =>
+    request<AssistantHome>(`/workspaces/${id}/assistant?language=${language}`),
+  conversation: (id: string, cid: string) =>
+    request<Conversation>(
+      `/workspaces/${id}/assistant/conversations/${encodeURIComponent(cid)}`,
+    ),
+  startConversation: (id: string, language: Conversation["language"]) =>
+    request<Conversation>(`/workspaces/${id}/assistant/conversations`, {
+      method: "POST",
+      body: JSON.stringify({ language }),
+    }),
+  ask: (id: string, cid: string, question: string, notice: string | null) =>
+    request<Conversation>(
+      `/workspaces/${id}/assistant/conversations/${cid}/messages`,
+      { method: "POST", body: JSON.stringify({ question, notice }) },
+    ),
+  deleteConversation: (id: string, cid: string) =>
+    request<void>(`/workspaces/${id}/assistant/conversations/${cid}`, {
+      method: "DELETE",
+    }),
   config: () => request<WebConfigResponse>("/web-config", {}, false),
   preview: (selection: Selection) =>
     request<PreviewResponse>(

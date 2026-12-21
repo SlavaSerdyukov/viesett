@@ -4,7 +4,7 @@ M6 adds an essential private browser session: a short-lived HttpOnly cookie, ser
 
 This remains a draft clarification. Stored M4 policy texts/acknowledgements are preserved; they are not represented as a finalized M6 cookie/private-beta notice. Before actual real-data beta, review/publish the appropriate notice/version, session metadata retention, roles, transparency and operational procedures. No legal basis is changed or approved by this addition.
 
-**DRAFT - requires Belgian legal review before public launch.** Requires Belgian legal/privacy review before public beta. Version: 2026-11-12-m4. Prior notice versions and acknowledgement records remain preserved. This document is not approved by Belgian counsel and is not a claim of GDPR compliance.
+**DRAFT - requires Belgian legal review before public launch.** Requires Belgian legal/privacy review before public beta. Version: 2026-12-20-m9. Prior notice versions and acknowledgement records remain preserved. This document is not approved by Belgian counsel and is not a claim of GDPR compliance.
 
 Controller: **[legal entity and registered address to be designated]**. Privacy contact: **[contact channel to be designated before beta]**. Representative/DPO details, if applicable: **[assessment pending]**. Do not publish this placeholder as a completed notice.
 
@@ -44,4 +44,10 @@ The first web interface presents the same private dossier purpose. Before a doss
 
 The optional local evaluation session uses a random, expiring bearer credential held only in page memory. It is disabled by default and forbidden in production. The browser loads a private PDF only when opened, through the authorized API into a temporary Blob URL. Dossier printing/copying is an explicit user action; the service sends nothing to a notary or mailbox. No analytics, replay, new processor, training use or external AI is introduced. Same-origin rendering and local print do not establish a new legal basis. Existing draft status, recipient/transfer/retention questions and public-launch requirements below remain unresolved.
 
-This documentation clarification does not replace stored policy text or acknowledgements. Current persisted notice remains `2026-11-12-m4`; upload attestation is unchanged. A reviewed notice/version for hosted public preview and final browser authentication must be completed before beta.
+The M5 clarification did not replace the M4 notice. A reviewed notice/version for hosted public preview and final browser authentication must be completed before beta.
+
+## M9 optional Buyer Assistant
+
+When you ask a question, Viesett keeps it and its answer privately in this dossier. Leave out personal, banking, and contact information, including other people's details. Your questions may include personal data even after basic automated checks. You can export your history or delete a conversation. Removing a source document clears **every conversation in that dossier**, including questions and embedded answers. Removing the dossier or account removes its conversations too. History expires after the displayed inactivity period (default 30 days). Account usage counters support service limits for a rolling day. Expired records are physically removed by scheduled cleanup. Backup expiry and processor-side retention require separate arrangements.
+
+The local simulation sends nothing to a model. If external assistance is available, review the named processor and region shown before first use. Viesett sends question topics, language, relevant previous topics, selected structured observations, match and uncertainty categories and possible next steps. It excludes question text, source files, page text, names, addresses and account identifiers. The processor may retain data under the applicable service terms. Acknowledging the notice records receipt, not permission on another person's behalf. The assistant does not submit offers, alter evidence or contact anyone. [Processing and release controls](../private-beta/buyer-assistant.md).
