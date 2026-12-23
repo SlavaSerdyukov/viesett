@@ -10,7 +10,7 @@ from viesett.domain.base import Schema
 from viesett.domain.intelligence import AnalysisKind, AssociationStatus
 from viesett.domain.types import Authority, Severity
 
-CO_EVALUATION_VERSION = "co-ownership-evaluation:1.0.0"
+CO_EVALUATION_VERSION = "co-ownership-evaluation:1.1.0"
 EXPOSURE_VERSION = "proportional-exposure:1.0.0"
 QUESTIONS_VERSION = "buyer-questions:1.0.0"
 CO_KINDS = frozenset(AnalysisKind) - {
@@ -20,6 +20,7 @@ CO_KINDS = frozenset(AnalysisKind) - {
     AnalysisKind.ELECTRICAL_INSPECTION,
     AnalysisKind.SOIL_CERTIFICATE,
     AnalysisKind.FLOOD_REPORT,
+    AnalysisKind.PROPERTY_INFORMATION,
 }
 
 

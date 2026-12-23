@@ -281,7 +281,12 @@ export function Assistant({
   if (!home || list.isError)
     return (
       <div role="alert">
-        {failure(list.error, t)}{" "}
+        {list.error instanceof ApiError && list.error.status === 404
+          ? t(
+              "The assistant is unavailable for this dossier.",
+              "De assistent is niet beschikbaar voor dit dossier.",
+            )
+          : failure(list.error, t)}{" "}
         <button className="text-button" onClick={() => void list.refetch()}>
           {t("Try again", "Opnieuw proberen")}
         </button>

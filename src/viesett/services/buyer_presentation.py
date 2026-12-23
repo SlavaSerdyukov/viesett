@@ -12,6 +12,7 @@ NAMES = {
     "ELECTRICAL_INSPECTION": "Electrical inspection report",
     "SOIL_CERTIFICATE": "Soil certificate (bodemattest)",
     "FLOOD_REPORT": "Waterinfo flood report",
+    "PROPERTY_INFORMATION": "Property information extract",
     "SYNDIC_INFORMATION": "Syndic information package",
     "AGM_MINUTES": "Annual general meeting minutes",
     "EXTRAORDINARY_AGM_MINUTES": "Extraordinary general meeting minutes",

@@ -6,6 +6,7 @@ from viesett.assistant.provider import Fact, Plan, ProviderFailure
 from viesett.services.buyer_questions import TEMPLATES
 
 NAMES = {
+    "information": ("Property information extract", "Vastgoedinformatie"),
     "electrical": ("Electrical inspection", "Elektrische keuring"),
     "asbestos": ("Asbestos certificate", "Asbestattest"),
     "epc": ("EPC", "EPC"),
@@ -15,6 +16,10 @@ NAMES = {
     "property": ("Property", "Pand"),
 }
 PROMPTS = {
+    "information": (
+        "Which information extracts were uploaded?",
+        "Welke informatievragen zijn opgeladen?",
+    ),
     "electrical": (
         "What needs checking in the electrical report?",
         "Wat moet ik in het elektrische verslag controleren?",
@@ -33,6 +38,10 @@ PROMPTS = {
     "notary": ("What should I ask the notary?", "Wat moet ik de notaris vragen?"),
 }
 ACTIONS = {
+    "information": (
+        "Check the original extract and request the relevant certificate separately.",
+        "Controleer het originele uittreksel en vraag het relevante attest apart op.",
+    ),
     "electrical": (
         "Ask a qualified electrician to check the cited report and any repairs.",
         "Laat een erkend elektricien het verslag en eventuele herstellingen nakijken.",
@@ -83,6 +92,55 @@ ACTIONS = {
     ),
 }
 GAPS = {
+    "absent": (
+        "No accessible document of this type is identified.",
+        "Geen toegankelijk document van dit type herkend.",
+    ),
+    "partial": (
+        "Only part of this document could be verified. Check the original.",
+        "Slechts een deel kon worden gecontroleerd. Bekijk het origineel.",
+    ),
+    "unparsed": (
+        "A file is available but its contents were not reliably extracted.",
+        "Er is een bestand maar de inhoud werd niet betrouwbaar uitgelezen.",
+    ),
+    "unidentified": (
+        "Some uploaded documents could not be identified. Review their type.",
+        "Sommige opgeladen documenten zijn niet herkend. Controleer het type.",
+    ),
+    "no_association": (
+        "There are no readable document facts to compare with the property.",
+        "Er zijn geen leesbare documentgegevens om met het pand te vergelijken.",
+    ),
+    "distinct": (
+        "These extracts do not establish a soil certificate or a syndic statement.",
+        "Deze uittreksels bewijzen geen bodemattest of syndicusverklaring.",
+    ),
+    "map_only": (
+        "Map legends are not findings about this property.",
+        "Kaartlegendes zijn geen vaststellingen over dit pand.",
+    ),
+    "scope": (
+        "Check the parcel, date and stated scope. Absence of contamination is not established.",
+        "Controleer perceel, datum en bereik. Afwezigheid van verontreiniging is niet bewezen.",
+    ),
+    "liability": (
+        "These are reported amounts. Buyer liability is undetermined.",
+        "Dit zijn vermelde bedragen. Betalingsplicht van de koper staat niet vast.",
+    ),
+    "same": (
+        "The compared copies show the same parcel key. Scope and dates may differ.",
+        "De vergeleken exemplaren vermelden dezelfde perceelsleutel. "
+        "Datum en bereik kunnen verschillen.",
+    ),
+    "different": (
+        "The compared copies identify different parcels. Review each separately.",
+        "De vergeleken exemplaren vermelden verschillende percelen. Bekijk elk afzonderlijk.",
+    ),
+    "comparison_unknown": (
+        "Parcel comparison requires two clear, single-parcel references.",
+        "Voor vergelijking zijn twee duidelijke vermeldingen van telkens één perceel nodig.",
+    ),
     "conditional": (
         "Some checks may still apply. Confirm the conditions before requesting more documents.",
         "Sommige controles zijn voorwaardelijk. Bevestig eerst welke documenten nodig zijn.",
@@ -220,6 +278,10 @@ def explain(focus: Fact, nl: bool) -> str:
             "Dit gaat enkel over het document totdat de pandgegevens zijn gecontroleerd.",
         )[nl]
     return {
+        "information": (
+            "These are informational extracts. Check each original for its scope.",
+            "Dit zijn informatieve uittreksels. Controleer het bereik per document.",
+        ),
         "electrical": (
             "An inspection describes the installation at the time of the visit. "
             "Check whether later work or a reinspection changes the picture.",
@@ -265,7 +327,7 @@ def render(view: Snapshot, selection: Selection, plan: Plan, *, simulated: bool)
         raise ProviderFailure()
     claims = [
         Claim(
-            text=wording(by_ref[ref], nl),
+            text=selection.local[ref][nl] if ref in selection.local else wording(by_ref[ref], nl),
             authority=by_ref[ref].authority,
             source=selection.sources[ref],
         )
@@ -276,7 +338,17 @@ def render(view: Snapshot, selection: Selection, plan: Plan, *, simulated: bool)
         topic, code = gap.split(".")
         prefix = NAMES[topic][nl] + ": " if topic in NAMES else ""
         gaps.append(prefix + GAPS[code][nl])
-    if brief.intent == "requirement" and claims:
+    if brief.intent == "missing" and gaps:
+        summary = (
+            "These items still need checking. Conditional checks depend on your situation.",
+            "Deze punten vragen nog controle. Voorwaardelijke controles hangen af van uw situatie.",
+        )[nl]
+    elif brief.intent == "association" and claims:
+        summary = (
+            "Check the match shown for each cited document. One match cannot confirm the others.",
+            "Controleer de koppeling bij elk document. Eén koppeling bevestigt de andere niet.",
+        )[nl]
+    elif brief.intent == "requirement" and claims:
         summary = (
             "These are dossier checks. Confirm the legal position with your notary.",
             "Dit zijn dossiercontroles. Bespreek de juridische toepassing met uw notaris.",
@@ -290,6 +362,21 @@ def render(view: Snapshot, selection: Selection, plan: Plan, *, simulated: bool)
         summary = (
             "I cannot confirm a conflict here. That does not prove all documents agree.",
             "Ik kan geen conflict bevestigen. Dat bewijst niet dat alle documenten overeenkomen.",
+        )[nl]
+    elif (
+        not claims
+        and brief.topics
+        and any(gap.endswith((".absent", ".unparsed", ".unread", ".partial")) for gap in brief.gaps)
+    ):
+        summary = next(
+            text
+            for gap, text in zip(brief.gaps, gaps, strict=True)
+            if gap.endswith((".absent", ".unparsed", ".unread", ".partial"))
+        )
+        gaps.remove(summary)
+        summary += (
+            " There is not enough verified information to draw a property conclusion.",
+            " Er is onvoldoende bevestigde informatie voor een conclusie over het pand.",
         )[nl]
     elif not claims:
         summary = (

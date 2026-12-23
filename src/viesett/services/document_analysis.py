@@ -18,6 +18,7 @@ from viesett.document_intelligence.association import associate
 from viesett.document_intelligence.classification import (
     CLASSIFIER_VERSION,
     classify,
+    effective_kind,
     require_classification_context,
 )
 from viesett.document_intelligence.extractors import VERSIONS, extract_fields
@@ -28,6 +29,7 @@ from viesett.document_intelligence.ocr import (
     read_document,
 )
 from viesett.document_intelligence.pdf import ExtractionFailure
+from viesett.document_intelligence.quality import field_coverage
 from viesett.domain.intelligence import (
     AnalysisKind,
     AnalysisOut,
@@ -214,6 +216,9 @@ async def analyze_document(
         retry_eligible=True,
     )
     db.add(run)
+    if prepared is not None:
+        # The artifact FK must not depend on a later SELECT causing an autoflush.
+        await db.flush()
     if prepared is None:
         db.add(ObjectDeletionTask(storage_key=key, not_before=utcnow() + timedelta(minutes=10)))
         await db.commit()
@@ -236,7 +241,7 @@ async def analyze_document(
         if issue:
             interruption = ExtractionFailure(issue.code, retry=issue.retry, pages=pages)
         prediction = classify(pages)
-        kind = manual if manual is not None else prediction.predicted_kind
+        kind = effective_kind(prediction, manual)
         require_classification_context(pages, kind)
         if kind in CO_KINDS:
             from viesett.coownership.extraction import extract_co
@@ -255,6 +260,7 @@ async def analyze_document(
             list[JsonValue], [page.model_dump(mode="json") for page in pages.readings()]
         )
         run.fields = [f.model_dump(mode="json") for f in fields]
+        run.field_coverage = field_coverage(pages, kind, {f.key for f in fields})
         # M4 keeps normalized cited facts instead of a second full-text copy of
         # attendance lists or disputes. Offsets refer to the original PDF parse.
         artifact = (
@@ -324,6 +330,7 @@ async def analyze_document(
                     source_locator=SourceLocator(
                         document_id=document_id,
                         page=field.page,
+                        section=field.section,
                         start_offset=field.start,
                         end_offset=field.end,
                         parser_version=field.parser_version,

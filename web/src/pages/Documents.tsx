@@ -1,4 +1,4 @@
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import { useQueryClient } from "@tanstack/react-query";
 import { ArrowUpRight, Upload, FileText } from "lucide-react";
@@ -28,6 +28,12 @@ export function Documents({
   maxBytes: number;
 }) {
   const uploadedHeading = useRef<HTMLHeadingElement>(null);
+  const [completedAction, setCompletedAction] = useState(0);
+  useEffect(() => {
+    // Let React close the attestation dialog and commit the updated list first.
+    if (completedAction && !document.querySelector("dialog[open]"))
+      uploadedHeading.current?.focus();
+  }, [completedAction]);
   const access = useAccess(),
     client = useQueryClient(),
     [busy, setBusy] = useState(false),
@@ -65,7 +71,7 @@ export function Documents({
         await client.invalidateQueries({
           queryKey: ["dossier", data.workspace.id],
         });
-        uploadedHeading.current?.focus();
+        setCompletedAction((previous) => previous + 1);
       }
     });
   }
@@ -82,7 +88,7 @@ export function Documents({
       setError(e);
     } finally {
       setBusy(false);
-      uploadedHeading.current?.focus();
+      setCompletedAction((previous) => previous + 1);
     }
   }
   const requested = [
@@ -230,26 +236,39 @@ export function Documents({
                   reliable information from this PDF.
                 </p>
               )}
-              {d.status === "UNKNOWN" && (
-                <>
-                  <p>We couldn't confidently identify this document.</p>
-                  <label>
-                    Document type
-                    <select
-                      aria-label={`Document type for ${d.filename}`}
-                      defaultValue="UNKNOWN"
-                      disabled={busy}
-                      onChange={(e) => void change(d.id, e.target.value)}
-                    >
-                      {d.supported_kinds.map((k) => (
-                        <option key={k} value={k}>
-                          {kind(k)}
-                        </option>
-                      ))}
-                    </select>
-                  </label>
-                </>
-              )}
+              {d.can_view &&
+                !activeDocumentJob(d.job_status) &&
+                d.kind !== "PROPERTY_INFORMATION" &&
+                (d.status === "UNKNOWN" ||
+                  d.extraction_quality === "UNSUPPORTED" ||
+                  d.extraction_quality === "MINIMAL" ||
+                  d.extraction_quality === "PARTIAL") && (
+                  <>
+                    {d.status === "UNKNOWN" ? (
+                      <p>We couldn't confidently identify this document.</p>
+                    ) : (
+                      <p>
+                        If the type is wrong, correct it to read the PDF again.
+                        Your selection does not verify its contents.
+                      </p>
+                    )}
+                    <label>
+                      Document type
+                      <select
+                        aria-label={`Document type for ${d.filename}`}
+                        value={d.kind}
+                        disabled={busy}
+                        onChange={(e) => void change(d.id, e.target.value)}
+                      >
+                        {d.supported_kinds.map((k) => (
+                          <option key={k} value={k}>
+                            {kind(k)}
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+                  </>
+                )}
               {d.can_retry && (
                 <button
                   className="text-button"

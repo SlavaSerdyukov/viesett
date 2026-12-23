@@ -7,7 +7,7 @@ from uuid import UUID
 import pytest
 from fastapi import HTTPException
 from httpx import ASGITransport, AsyncClient
-from sqlalchemy import func, select
+from sqlalchemy import event, func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -86,6 +86,30 @@ async def test_readiness_failure_does_not_expose_exception(
         assert response.status_code == 503
         assert response.json() == {"status": "unavailable"}
     await app.state.engine.dispose()
+
+
+@pytest.mark.parametrize("table", ["buyer_conversations", "assistant_usage"])
+async def test_readiness_requires_assistant_schema_even_when_disabled(
+    settings: Settings, table: str
+) -> None:
+    app = create_app(settings.model_copy(update={"assistant_provider": "disabled"}))
+
+    def missing_table(conn: object, cursor: object, statement: str, *args: object) -> None:
+        if table in statement:
+            raise RuntimeError(f"Missing table {table}")
+
+    engine = app.state.engine
+    try:
+        async with AsyncClient(
+            transport=ASGITransport(app=app), base_url="http://testserver"
+        ) as api:
+            assert (await api.get("/health/ready")).status_code == 200
+            event.listen(engine.sync_engine, "before_cursor_execute", missing_table)
+            response = await api.get("/health/ready")
+            assert response.status_code == 503
+            assert response.json() == {"status": "unavailable"}
+    finally:
+        await engine.dispose()
 
 
 async def test_training_permission_is_forbidden_in_database(db: AsyncSession) -> None:

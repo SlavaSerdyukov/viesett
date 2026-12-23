@@ -1,0 +1,18 @@
+[
+  ["soil", "What does the Soil Certificate say?", "no conclusive clearance", "Absence of contamination", "bodemattest"],
+  ["soil", "Does the certificate confirm the absence of contamination?", "investigation is documented", "Absence of contamination", "bodemattest"],
+  ["different", "Do these Soil Certificates refer to the same parcel?", "Printed parcel key", "different parcels", "bodemattest"],
+  ["same", "Do these Soil Certificates refer to the same parcel?", "Printed parcel key", "same parcel key", "bodemattest"],
+  ["bundle", "What information is available from the syndic?", "5300.05", "Only part", "syndic"],
+  ["bundle", "Which co-ownership financial details are documented?", "21000.00", "Buyer liability is undetermined", "syndic"],
+  ["bundle", "Are any building works mentioned?", "proposed", "Buyer liability is undetermined", "syndic"],
+  ["unmatched", "Is the document confirmed to belong to this property?", "no conclusive clearance", "property match is unconfirmed", "Confirm the address"],
+  ["extract", "What information remains missing?", "Environmental map report", "do not establish a soil certificate", "original"],
+  ["extract", "Which parcel is in the information extract?", "Printed parcel key", "Map legends", "original"],
+  ["extract", "What is the request date of the environmental report?", "2025-04-02", "Map legends", "original"],
+  ["bundle", "What should I ask the syndic?", "No seller arrears", "Only part", "syndic"],
+  ["soil", "What should I clarify with the notary?", "no conclusive clearance", "Absence of contamination", "notary"],
+  ["empty", "Is there a soil certificate?", "No accessible document", "Absence of contamination", "bodemattest"],
+  ["minimal", "What is in this soil certificate?", "not reliably extracted", "Absence of contamination", "bodemattest"],
+  ["unidentified", "Is there a soil certificate?", "No accessible document", "could not be identified", "bodemattest"]
+]

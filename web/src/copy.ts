@@ -5,6 +5,7 @@ export const kindLabels: Record<string, string> = {
   ELECTRICAL_INSPECTION: "Electrical inspection",
   SOIL_CERTIFICATE: "Soil certificate",
   FLOOD_REPORT: "Waterinfo flood report",
+  PROPERTY_INFORMATION: "Property information extract",
   SYNDIC_INFORMATION: "Syndic information",
   AGM_MINUTES: "General meeting minutes",
   EXTRAORDINARY_AGM_MINUTES: "Extraordinary meeting minutes",

@@ -3,6 +3,7 @@
 import re
 from datetime import datetime
 
+from viesett.document_intelligence import information
 from viesett.document_intelligence.epc_layout import residential_layout
 from viesett.document_intelligence.layouts import (
     asbestos_cover,
@@ -12,6 +13,7 @@ from viesett.document_intelligence.layouts import (
     report_source,
 )
 from viesett.document_intelligence.pdf import ExtractionFailure
+from viesett.document_intelligence.soil import soil_layout
 from viesett.domain.coownership import CO_KINDS
 from viesett.domain.intelligence import AnalysisKind, AsbestosVariant, ExtractedField, PageText
 from viesett.domain.types import EpcLabel
@@ -20,12 +22,14 @@ VERSIONS = {
     AnalysisKind.EPC: "epc:2.0.0",
     AnalysisKind.ASBESTOS_CERTIFICATE: "asbestos:2.0.0",
     AnalysisKind.ELECTRICAL_INSPECTION: "electrical:2.0.0",
-    AnalysisKind.SOIL_CERTIFICATE: "soil:1.0.0",
+    AnalysisKind.SOIL_CERTIFICATE: "soil:2.0.0",
+    AnalysisKind.PROPERTY_INFORMATION: information.VERSION,
     AnalysisKind.FLOOD_REPORT: "waterinfo-report:1.1.0",
     AnalysisKind.UNKNOWN: "unknown:1.0.0",
 }
 
 VERSIONS.update({kind: "co-ownership:1.0.0" for kind in CO_KINDS})
+VERSIONS[AnalysisKind.SYNDIC_INFORMATION] = "syndic:2.0.0"
 CAPAKEY = r"\b[0-9]{5}[A-Z][0-9]{4}[/\-][0-9]{2}[A-Z_0][0-9]{3}\b"
 DATE = r"(?:\d{4}-\d{2}-\d{2}|\d{1,2}[./-]\d{1,2}[./-]\d{4})"
 
@@ -40,6 +44,13 @@ def parse_date(value: str) -> str | None:
 
 
 def extract_fields(pages: PageText, kind: AnalysisKind) -> list[ExtractedField]:
+    if kind == AnalysisKind.PROPERTY_INFORMATION:
+        return information.extract_information(pages, CAPAKEY, parse_date)
+    if kind in {
+        AnalysisKind.SOIL_CERTIFICATE,
+        AnalysisKind.SYNDIC_INFORMATION,
+    } and information.identify(pages):
+        return []
     if kind in CO_KINDS:
         from viesett.coownership.extraction import extract_co
 
@@ -109,7 +120,6 @@ def extract_fields(pages: PageText, kind: AnalysisKind) -> list[ExtractedField]:
                 "section": r"sectie",
                 "parcel_number": r"perceelnummer",
                 "soil_quality_statement": r"(?:bodemkwaliteit|conclusie bodemkwaliteit)",
-                "investigation_reference": r"(?:bodemonderzoek|onderzoeksreferentie)",
                 "advice": r"(?:advies|voorwaarde)",
             }
         )
@@ -273,27 +283,7 @@ def extract_fields(pages: PageText, kind: AnalysisKind) -> list[ExtractedField]:
                     m.start(),
                     m.end(),
                 )
-            for m in re.finditer(
-                (
-                    "(?i)(?:deze grond|het perceel|de grond) is (niet )?opgenomen in "
-                    "het [Gg]rondeninformatieregister"
-                ),
-                text,
-            ):
-                add(
-                    "gir_recorded", not bool(m.group(1)), page.number, m.start(), m.end(), "boolean"
-                )
-                add("gir_statement", m.group(), page.number, m.start(), m.end())
-            for m in re.finditer(
-                (
-                    "(?i)(?:deze grond|de grond) is (?:een )?(geen "
-                    ")?risicogrond\\b|OVAM heeft geen aanwijzingen dat deze grond een "
-                    "risicogrond is"
-                ),
-                text,
-            ):
-                negative = bool(m.group(1)) or "geen aanwijzingen" in m.group().lower()
-                add("risk_ground", not negative, page.number, m.start(), m.end(), "boolean")
+            soil_layout(page, add, parse_date, DATE)
     # Conflicting singleton values are absent, never first-match-wins. Repeated
     # parcels/actions remain separate. Bounded fields cannot retain full pages.
     multi = {
@@ -321,6 +311,27 @@ def extract_fields(pages: PageText, kind: AnalysisKind) -> list[ExtractedField]:
             result.extend({str(f.value): f for f in group}.values())
         elif len(values) == 1:
             result.append(group[0])
+        elif key in {
+            "document.soil.conclusion_status",
+            "document.soil.risk_ground",
+            "document.soil.scope",
+            "document.soil.gir_recorded",
+            "document.soil.issue_date",
+            "document.soil.certificate_id",
+            "document.soil.investigation_status",
+            "document.soil.follow_up",
+        }:
+            # A contradiction is a limitation of the packet, never a preferred verdict.
+            result.extend(
+                f.model_copy(
+                    update={
+                        "key": "document.soil.conflict",
+                        "value_kind": "text",
+                        "value": key.rsplit(".", 1)[-1],
+                    }
+                )
+                for f in group
+            )
     if len(result) > 300:
         raise ExtractionFailure("structured_field_limit")
     return result

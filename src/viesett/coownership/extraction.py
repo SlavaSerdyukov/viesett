@@ -4,7 +4,9 @@ import re
 from datetime import date
 from decimal import Decimal, InvalidOperation
 
-from viesett.document_intelligence.extractors import DATE, parse_date
+from viesett.coownership.syndic_layout import lines
+from viesett.document_intelligence.extractors import DATE, VERSIONS, parse_date
+from viesett.document_intelligence.information import identify
 from viesett.document_intelligence.pdf import ExtractionFailure
 from viesett.domain.coownership import CO_KINDS, DecisionStatus, WorkCategory
 from viesett.domain.intelligence import AnalysisKind, CoMetadata, ExtractedField, PageText
@@ -12,8 +14,10 @@ from viesett.domain.intelligence import AnalysisKind, CoMetadata, ExtractedField
 VERSION = "co-ownership:1.0.0"
 HEADINGS = {
     AnalysisKind.SYNDIC_INFORMATION: (
-        "(?:syndicusinformatie|inlichtingen (?:artikel|art[.]) "
-        "3[.]94|renseignements (?:article|art[.]) 3[.]94)"
+        r"(?:syndicus[\s-]*informatie|(?:informatie|inlichtingen|"
+        r"inlichtingenfiche)\s+(?:van de |van |door de )?syndicus"
+        r"|(?:inlichtingen|informatie(?:fiche)?|renseignements)(?:\s+syndicus)?[\s:–-]+"
+        r"(?:artikel|article|art[.]?)\s*3\s*[.]\s*94(?:\s*§\s*1)?(?:\s+B[.]?W[.]?)?)"
     ),
     AnalysisKind.AGM_MINUTES: (
         "(?:notulen (?:gewone )?algemene "
@@ -105,6 +109,13 @@ def enterprise(value: str) -> str | None:
 def extract_co(pages: PageText, kind: AnalysisKind) -> tuple[list[ExtractedField], CoMetadata]:
     if kind not in CO_KINDS:
         raise ValueError("Unsupported co-ownership adapter")
+    if identify(pages):
+        return [], CoMetadata(
+            detected_language="unknown",
+            confidence=0,
+            parse_status="UNSUPPORTED_LAYOUT",
+            extractor_version=VERSIONS[kind],
+        )
     text = "\n".join(p.text for p in pages.pages)
     nl = len(
         re.findall(
@@ -158,7 +169,8 @@ def extract_co(pages: PageText, kind: AnalysisKind) -> tuple[list[ExtractedField
         "reporting_context": r"(?:context|contexte)",
     }
     date_labels = {
-        "as_of": r"(?:toestand op|situatie op|situation au|datum document|date du document)",
+        "as_of": r"(?:toestand op|situatie op|situation au)",
+        "document_date": r"(?:datum document|date du document)",
         "meeting_date": r"(?:vergaderdatum|date de l['’]assemblée)",
         "request_date": r"(?:aanvraagdatum|date de demande)",
         "response_date": r"(?:antwoorddatum|date de réponse)",
@@ -197,6 +209,7 @@ def extract_co(pages: PageText, kind: AnalysisKind) -> tuple[list[ExtractedField
         "dispute_amount": r"(?:bedrag geschil|montant en litige)",
     }
     bool_labels = {
+        "arrears_none": r"geen achterstallen",
         "calls_none": r"(?:reserveoproepen|appels de fonds réserve)",
         "litigation_none": r"(?:hangende rechtszaken|procédures judiciaires en cours)",
         "approved_works_none": r"(?:goedgekeurde werken|travaux approuvés)",
@@ -227,7 +240,9 @@ def extract_co(pages: PageText, kind: AnalysisKind) -> tuple[list[ExtractedField
                     "page": page,
                     "start": start,
                     "end": end,
-                    "parser_version": VERSION,
+                    "parser_version": VERSIONS[kind],
+                    "section": row.section,
+                    "context": row.scope if value_kind == "money" else None,
                     "group": field_group or group,
                     "currency": currency,
                 }
@@ -235,8 +250,15 @@ def extract_co(pages: PageText, kind: AnalysisKind) -> tuple[list[ExtractedField
         )
 
     for page in pages.pages:
-        for line in re.finditer(r"[^\n]+", page.text):
-            value_line = line.group().strip()
+        previous_section = None
+        for row in lines(page, kind == AnalysisKind.SYNDIC_INFORMATION):
+            if row.section and row.section != previous_section:
+                group = "root"
+            previous_section = row.section
+            malformed |= row.malformed
+            value_line = row.text
+            if len(fields) > 300:
+                raise ExtractionFailure("structured_field_limit")
             item = re.fullmatch(
                 r"(?i)(?:agendapunt|point)\s+(\d{1,3})\s*:\s*(.{1,150})", value_line
             )
@@ -251,23 +273,21 @@ def extract_co(pages: PageText, kind: AnalysisKind) -> tuple[list[ExtractedField
             )
             if item:
                 group = "work_" + item.group(1)
-                add(
-                    "category", category(item.group(2)).value, page.number, line.start(), line.end()
-                )
+                add("category", category(item.group(2)).value, page.number, row.start, row.end)
             elif call:
                 group = "call_" + call.group(1)
-                add("call_reference", call.group(2), page.number, line.start(), line.end())
+                add("call_reference", call.group(2), page.number, row.start, row.end)
             elif case:
                 group = "litigation_" + case.group(2)
                 add(
                     "litigation_category",
                     category(case.group(3)).value,
                     page.number,
-                    line.start(),
-                    line.end(),
+                    row.start,
+                    row.end,
                 )
                 if case.group(1).lower() in {"hangend geschil", "litige en cours"}:
-                    add("litigation_status", "PENDING", page.number, line.start(), line.end())
+                    add("litigation_status", "PENDING", page.number, row.start, row.end)
             for key, label in string_labels.items():
                 match = re.fullmatch(label + r"\s*:\s*(.{1,180})", value_line, re.I)
                 if not match:
@@ -367,7 +387,7 @@ def extract_co(pages: PageText, kind: AnalysisKind) -> tuple[list[ExtractedField
                 # Contact/attendance/free personal prose is never a supported field.
                 if re.search(r"@|\b(?:tel|IBAN|gsm)\b|BE\d{2}[ ]?\d{4}", value, re.I):
                     continue
-                add(key, value, page.number, line.start(), line.end(), field_group=chosen_group)
+                add(key, value, page.number, row.start, row.end, field_group=chosen_group)
             restriction = re.fullmatch(
                 (
                     "(?i)(beroepsgebruik|usage professionnel|structurele "
@@ -404,8 +424,8 @@ def extract_co(pages: PageText, kind: AnalysisKind) -> tuple[list[ExtractedField
                     "restriction",
                     codes[restriction.group(1).lower()],
                     page.number,
-                    line.start(),
-                    line.end(),
+                    row.start,
+                    row.end,
                 )
             for key, label in date_labels.items():
                 match = re.fullmatch(label + r"\s*:\s*(" + DATE + ")", value_line, re.I)
@@ -414,22 +434,33 @@ def extract_co(pages: PageText, kind: AnalysisKind) -> tuple[list[ExtractedField
                         key,
                         parsed,
                         page.number,
-                        line.start(),
-                        line.end(),
+                        row.start,
+                        row.end,
                         "date",
                         field_group="root" if key not in {"due_date", "expected_start"} else group,
                     )
             for key, label in money_labels.items():
                 match = re.fullmatch(label + r"\s*:\s*(.{1,60})", value_line, re.I)
                 if match:
+                    if key == "seller_arrears" and match[1].casefold() in {"geen", "nihil"}:
+                        add(
+                            "arrears_none",
+                            True,
+                            page.number,
+                            row.start,
+                            row.end,
+                            "boolean",
+                            field_group="root",
+                        )
+                        continue
                     money = amount(match.group(1))
                     if money:
                         add(
                             key,
                             money[0],
                             page.number,
-                            line.start(),
-                            line.end(),
+                            row.start,
+                            row.end,
                             "money",
                             currency=money[1],
                             field_group=group
@@ -452,12 +483,18 @@ def extract_co(pages: PageText, kind: AnalysisKind) -> tuple[list[ExtractedField
                 )
                 if match:
                     raw = match.group(1).lower()
+                    if key == "arrears_none":
+                        if raw in {"ja", "oui", "geen"}:
+                            add(key, True, page.number, row.start, row.end, "boolean")
+                        else:
+                            malformed = True
+                        continue
                     value = (
-                        raw in {"geen", "aucun", "aucune"}
+                        raw in {"geen", "aucun", "aucune", "nee", "non"}
                         if key.endswith("_none")
                         else raw in {"ja", "oui"}
                     )
-                    add(key, value, page.number, line.start(), line.end(), "boolean")
+                    add(key, value, page.number, row.start, row.end, "boolean")
             for key, label in {
                 "minutes_coverage": (
                     "(?:volledige dekking gewone en buitengewone "
@@ -481,8 +518,8 @@ def extract_co(pages: PageText, kind: AnalysisKind) -> tuple[list[ExtractedField
                             key + "_start",
                             start,
                             page.number,
-                            line.start(),
-                            line.end(),
+                            row.start,
+                            row.end,
                             "date",
                             field_group="root",
                         )
@@ -490,8 +527,8 @@ def extract_co(pages: PageText, kind: AnalysisKind) -> tuple[list[ExtractedField
                             key + "_end",
                             end,
                             page.number,
-                            line.start(),
-                            line.end(),
+                            row.start,
+                            row.end,
                             "date",
                             field_group="root",
                         )
@@ -506,6 +543,28 @@ def extract_co(pages: PageText, kind: AnalysisKind) -> tuple[list[ExtractedField
         or roots.get("balance_date")
         or roots.get("meeting_date")
     )
+    if kind == AnalysisKind.SYNDIC_INFORMATION:
+        for concept in ("working_capital", "reserve_capital"):
+            funds = [f for f in fields if f.key == "document.co." + concept]
+            building = {
+                (f.value, f.currency)
+                for f in funds
+                if f.context == "BUILDING"
+                or (
+                    not f.context
+                    and roots.get("reporting_context")
+                    and roots["reporting_context"].value == "BUILDING"
+                )
+            }
+            if funds and len(building) != 1:
+                malformed = True
+        dates = {f.value for f in fields if f.key == "document.co.as_of"}
+        if len(dates) > 1:
+            malformed = True
+            date_fact = None
+        # A document or meeting date alone does not date a building balance.
+        elif not dates:
+            date_fact = roots.get("response_date")
     for fact in fields:
         basis_date = (
             roots.get("meeting_date")
@@ -515,7 +574,7 @@ def extract_co(pages: PageText, kind: AnalysisKind) -> tuple[list[ExtractedField
             else date_fact
         )
         fact.effective_date = date.fromisoformat(str(basis_date.value)) if basis_date else None
-        fact.context = (
+        fact.context = fact.context or (
             str(roots["reporting_context"].value) if "reporting_context" in roots else "UNSPECIFIED"
         )
     if len(fields) > 300:
@@ -550,6 +609,6 @@ def extract_co(pages: PageText, kind: AnalysisKind) -> tuple[list[ExtractedField
             "detected_language": language,
             "confidence": 0.9 if language != "unknown" else 0,
             "parse_status": status,
-            "extractor_version": VERSION,
+            "extractor_version": VERSIONS[kind],
         }
     )

@@ -148,9 +148,12 @@ def create_app(
                 # Checks schema presence as well as connectivity; never creates tables.
                 await db.execute(text("SELECT id FROM policy_versions LIMIT 1"))
                 await db.execute(text("SELECT id FROM property_resolutions LIMIT 1"))
-                await db.execute(text("SELECT id FROM document_analyses LIMIT 1"))
+                await db.execute(text("SELECT id, field_coverage FROM document_analyses LIMIT 1"))
                 await db.execute(text("SELECT id FROM co_ownership_evaluations LIMIT 1"))
                 await db.execute(text("SELECT workspace_id FROM demo_workspaces LIMIT 1"))
+                # History, export and deletion need these tables even with generation off.
+                await db.execute(text("SELECT id FROM buyer_conversations LIMIT 1"))
+                await db.execute(text("SELECT id FROM assistant_usage LIMIT 1"))
                 if config.browser_sessions_enabled:
                     await db.execute(text("SELECT id FROM browser_sessions LIMIT 1"))
                 if production:

@@ -302,6 +302,23 @@ it("uses the existing manual classification path for an unknown document", async
     ).toHaveFocus(),
   );
 });
+it("offers correction for a minimally read certificate and keeps the selected type visible", async () => {
+  const d = data();
+  const doc = d.documents[0];
+  doc.kind = "SOIL_CERTIFICATE";
+  doc.extraction_quality = "MINIMAL";
+  doc.supported_kinds = ["SOIL_CERTIFICATE", "SYNDIC_INFORMATION"];
+  vi.spyOn(api, "classify").mockResolvedValue({});
+  await page("documents", d);
+  const select = screen.getByLabelText(`Document type for ${doc.filename}`);
+  expect(select).toHaveValue("SOIL_CERTIFICATE");
+  await userEvent.selectOptions(select, "SYNDIC_INFORMATION");
+  expect(api.classify).toHaveBeenCalledWith(
+    d.workspace.id,
+    doc.id,
+    "SYNDIC_INFORMATION",
+  );
+});
 it("shows upload work while the real orchestration request is pending", async () => {
   const policy: PolicyOut = {
     id: "p",
@@ -331,6 +348,12 @@ it("shows upload work while the real orchestration request is pending", async ()
   ).toBeVisible();
   await act(async () => finish(data()));
   expect(api.upload).toHaveBeenCalled();
+  await waitFor(() =>
+    expect(
+      screen.getByRole("heading", { name: /Uploaded documents/ }),
+    ).toHaveFocus(),
+  );
+  expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
 });
 it("renders co-ownership funds and package coverage", async () => {
   await page("co-ownership");

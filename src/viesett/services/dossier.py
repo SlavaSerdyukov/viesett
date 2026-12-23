@@ -11,6 +11,7 @@ from viesett.db.models import EvidenceItem, PropertyDocument
 from viesett.db.product_models import DemoWorkspace
 from viesett.db.property_models import PropertyResolution, PublicEnrichmentRun
 from viesett.document_intelligence.association import associate
+from viesett.document_intelligence.information import LABELS as INFORMATION_LABELS
 from viesett.document_intelligence.quality import assess_quality
 from viesett.domain.coownership import CoSnapshot
 from viesett.domain.intelligence import (
@@ -378,7 +379,8 @@ async def dossier(
                 "document.epc.score",
                 "document.electrical.conclusion",
                 "document.asbestos.conclusion",
-                "document.soil.attestation_date",
+                "document.soil.issue_date",
+                "document.information.request_date",
             }
         ]
         unreadable = sum(
@@ -411,6 +413,32 @@ async def dossier(
                 if label := names_by_key.get(str(field["key"])):
                     unit = " kWh/(m² year)" if label == "Energy score" else ""
                     summary.append(f"{label}: {field['value']}{unit}")
+        if r and r.effective_classification == AnalysisKind.PROPERTY_INFORMATION:
+            for entry in r.fields:
+                if entry.get("key") == "document.information.report_type":
+                    label = INFORMATION_LABELS[str(entry["value"])][0]
+                    summary.append(
+                        f"{label}. Only the request details are read. "
+                        "Check the original map and legend."
+                    )
+            if r.manual_classification and r.manual_classification != r.effective_classification:
+                summary.append(
+                    "The selected type conflicts with this information extract. It "
+                    "cannot establish certificate or syndic coverage."
+                )
+        if r and r.field_coverage:
+            uncertain = [k for k, v in r.field_coverage.items() if v == "UNRELIABLE"]
+            if uncertain:
+                summary.append(
+                    "Some headings or pages could not be read reliably. Check the original."
+                )
+        if d.status == "QUARANTINED":
+            summary.append(
+                "Potential sensitive information detected. This PDF is isolated "
+                "and excluded from analysis and the assistant."
+                if d.safety_reason == "sensitive_document"
+                else "Safety checks were unavailable. This PDF remains isolated."
+            )
         if r and r.effective_classification == AnalysisKind.FLOOD_REPORT:
             for field in r.fields:
                 if field.get("key") in {"document.flood.p_score", "document.flood.g_score"}:

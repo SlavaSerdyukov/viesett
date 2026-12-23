@@ -20,8 +20,12 @@ export VIESETT_BROWSER_SESSIONS_ENABLED=true
 export VIESETT_BROWSER_COOKIE_SECURE=false
 export VIESETT_ALLOW_DEVELOPMENT_SAFETY=true
 export VIESETT_WEB_ORIGINS='["http://127.0.0.1:5173","http://localhost:5173"]'
+export VIESETT_ASSISTANT_PROVIDER=simulated
+PYTHONPATH=src .venv/bin/alembic upgrade head
 PYTHONPATH=src .venv/bin/uvicorn viesett.api.app:create_app --factory --host 127.0.0.1 --port 8000 --no-access-log --log-config .local/demo-launch/logging.json
 ```
+
+Check that `VIESETT_DATABASE_URL` and `VIESETT_STORAGE_ROOT` point to the intended local instance before running the commands. After backend changes, restart Uvicorn even if Vite has already refreshed the UI. Check `/health/ready` and the Assistant tab. The [local simulator](../private-beta/buyer-assistant.md) uses the current dossier without calling an external model. Omit the assistant setting to keep generation disabled.
 
 Those development flags are loopback-only testing settings, not a production safety profile. Vite remains on 5173. Refresh the browser after switching modes and start a new private evaluation session: credentials/accounts from the separate demo DB are not copied into the real-property DB. After confirming the official preview, choose “Create buyer dossier”, then Documents to upload PDF files. No demo PDFs are seeded into real workspaces. An address may also be entered directly without listing import.
 

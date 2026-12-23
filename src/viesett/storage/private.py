@@ -48,5 +48,13 @@ class LocalPrivateStorage:
         with os.fdopen(descriptor, "rb") as stream:
             return stream.read()
 
+    def read_bounded(self, key: str, limit: int) -> bytes:
+        descriptor = os.open(self._path(key), os.O_RDONLY | os.O_NOFOLLOW)
+        with os.fdopen(descriptor, "rb") as stream:
+            data = stream.read(limit + 1)
+        if len(data) > limit:
+            raise ValueError("Object exceeds the local reading budget")
+        return data
+
     def delete(self, key: str) -> None:
         self._path(key).unlink(missing_ok=True)

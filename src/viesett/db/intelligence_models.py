@@ -47,6 +47,7 @@ class DocumentAnalysis(Identity, Base):
     effective_classification: Mapped[AnalysisKind] = mapped_column(enum_column(AnalysisKind))
     association: Mapped[dict[str, JsonValue]] = mapped_column(JSON)
     fields: Mapped[list[dict[str, JsonValue]]] = mapped_column(JSON)
+    field_coverage: Mapped[dict[str, str] | None] = mapped_column(JSON(none_as_null=True))
     evidence_ids: Mapped[list[str]] = mapped_column(JSON)
     page_count: Mapped[int]
     parser_version: Mapped[str] = mapped_column(String(80))

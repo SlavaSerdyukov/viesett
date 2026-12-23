@@ -201,8 +201,18 @@ def evaluate(context: RuleContext) -> RuleResult:
                 continue
             if kind == AnalysisKind.ELECTRICAL_INSPECTION and doc.one("conforming") is None:
                 continue
-            if kind == AnalysisKind.SOIL_CERTIFICATE and not doc.fields.get("parcel.capakey"):
-                continue
+            if kind == AnalysisKind.SOIL_CERTIFICATE:
+                # Parcel identity alone also occurs on unrelated map extracts.
+                scope = doc.one("scope")
+                if (
+                    doc.fields.get("conflict")
+                    or not doc.fields.get("parcel.capakey")
+                    or not any(
+                        doc.one(key) for key in ("gir_recorded", "risk_ground", "conclusion_status")
+                    )
+                    or (scope and scope.value == "PARTIAL_PARCEL")
+                ):
+                    continue
             valid.append(doc)
         if valid:
             presence = Presence.PRESENT

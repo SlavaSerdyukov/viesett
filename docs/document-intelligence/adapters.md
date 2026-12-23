@@ -1,5 +1,7 @@
 # Deterministic adapters, version 1.0.0
 
+This page describes the original adapter baseline. See the [M9.1A report](../implementation-report-m9-1a.md) for updated classification, soil, syndic and property information formats, correction policy and retrieval limits.
+
 Classifier `signals:1.0.0`: distinct heading weight 0.6, issuer marker 0.2, characteristic field vocabulary 0.2. Acceptance requires score >=0.8, at least two signals and exactly one family heading. UNKNOWN is retained for weak or mixed packets. Signals and confidence are returned even when the prediction is UNKNOWN. A manual correction records a new generation without replacing the automatic prediction.
 
 Adapters parse explicit labeled Dutch fields and narrowly recognized statements. They support next-line label values, conservative date formats (ISO or day/month/year), decimal commas and exact standardized identifiers. They do not use a language model or general layout inference. Conflicting singleton values are omitted; repeated parcels, actions, investigation references and violations remain separate. At most 300 fields are allowed; an excess fails explicitly rather than truncating facts. Text offsets refer to the retained normalized page. No missing field is converted into a guessed favorable outcome.

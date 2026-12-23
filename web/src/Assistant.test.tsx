@@ -128,6 +128,18 @@ it("restores stale replies and deletes a conversation after confirmation", async
   await waitFor(() => expect(screen.queryByText("Report only.")).toBeNull());
 });
 
+it("retries a missing assistant endpoint without claiming a conversation changed", async () => {
+  vi.mocked(api.assistant).mockRejectedValueOnce(new ApiError(404));
+  mount();
+  const alert = await screen.findByRole("alert");
+  expect(alert).toHaveTextContent("The assistant is unavailable");
+  expect(alert).not.toHaveTextContent("conversation changed");
+  expect(api.conversation).not.toHaveBeenCalled();
+  await userEvent.click(screen.getByRole("button", { name: "Try again" }));
+  expect(await screen.findByLabelText("Your question")).toBeVisible();
+  expect(api.assistant).toHaveBeenCalledTimes(2);
+});
+
 it("keeps the dossier reachable without a provider", async () => {
   vi.mocked(api.assistant).mockResolvedValue({ ...home, mode: "disabled" });
   mount();

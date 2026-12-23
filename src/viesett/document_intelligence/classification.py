@@ -1,5 +1,7 @@
 import re
+import unicodedata
 
+from viesett.document_intelligence.information import identify
 from viesett.document_intelligence.layouts import is_waterinfo_report
 from viesett.document_intelligence.pdf import ExtractionFailure
 from viesett.domain.intelligence import (
@@ -26,12 +28,30 @@ SIGNALS: dict[AnalysisKind, tuple[tuple[str, str, float], ...]] = {
         ("inspection_fields", r"\b(?:inbreuken|gelijkvormigheid|niet.conform|conform)\b", 0.2),
     ),
     AnalysisKind.SOIL_CERTIFICATE: (
-        ("soil_heading", r"\bbodemattest\b", 0.6),
-        ("ovam_issuer", r"\bOVAM\b|openbare vlaamse afvalstoffenmaatschappij", 0.2),
-        ("soil_fields", r"grondeninformatieregister|kadastrale gegevens|CaPaKey", 0.2),
+        (
+            "soil_heading",
+            r"(?m)^[ \t]*(?:(?:ovam|inhoud van het|2[.]?\s*inhoud van het)[ "
+            r":–-]+)?b[o0]dem[\s-]*attest(?:[ \t]*(?:nr[.]?|nummer|[:–-])"
+            r"\s*[A-Z0-9./-]+)?[ \t]*$",
+            0.6,
+        ),
+        ("ovam_issuer", r"\b[o0]vam\b|openbare vlaamse afvalstoffenmaatschappij", 0.2),
+        (
+            "soil_fields",
+            r"gronden[\s-]*informatie[\s-]*register|kadastrale\s+gegevens|CaPaKey|risicogrond",
+            0.2,
+        ),
     ),
 }
-CLASSIFIER_VERSION = "signals:2.2.0"
+CLASSIFIER_VERSION = "signals:2.3.0"
+
+
+def effective_kind(prediction: Classification, manual: AnalysisKind | None) -> AnalysisKind:
+    # Keep the correction in history. A verified extract heading plus request
+    # structure cannot be converted into a certificate by a dropdown.
+    if prediction.predicted_kind == AnalysisKind.PROPERTY_INFORMATION:
+        return prediction.predicted_kind
+    return manual or prediction.predicted_kind
 
 
 def require_classification_context(pages: PageText, kind: AnalysisKind) -> None:
@@ -56,13 +76,14 @@ def classify(pages: PageText) -> Classification:
         if incomplete
         else [page.text for page in pages.pages]
     )
-    text = "\n".join(readable[:3])
+    text = unicodedata.normalize("NFKC", "\n".join(readable[:5])).replace("\u00ad", "")
     supporting_text = "\n".join(readable) if incomplete else text
     scored = []
     for kind in HEADINGS:
         heading = bool(re.search(heading_pattern(kind), text))
+        support = re.sub(heading_pattern(kind), "", text) if heading else text
         organization = bool(
-            re.search(r"(?i)\b(?:VME|ACP|syndicus|syndic|mede-eigendom|copropriété)\b", text)
+            re.search(r"(?i)\b(?:VME|ACP|syndicus|syndic|mede-eigendom|copropriété)\b", support)
         )
         structure = bool(
             re.search(
@@ -73,6 +94,15 @@ def classify(pages: PageText) -> Classification:
                 text,
             )
         )
+        if kind == AnalysisKind.SYNDIC_INFORMATION:
+            structure |= bool(
+                re.search(
+                    r"(?im)^\s*(?:werk[\s-]*(?:kapitaal|fonds)|"
+                    r"reserve[\s-]*(?:kapitaal|fonds)|achterstallen verkoper|hangende "
+                    r"rechtszaken)\b",
+                    text,
+                )
+            )
         matched = (
             (["co_heading"] if heading else [])
             + (["co_organization"] if organization else [])
@@ -92,6 +122,16 @@ def classify(pages: PageText) -> Classification:
     competing_headings = sum(
         bool(re.search(signals[0][1], text, re.I)) for signals in SIGNALS.values()
     ) + sum(bool(re.search(heading_pattern(kind), text)) for kind in HEADINGS)
+    report = identify(pages)
+    if report:
+        competing_headings += 1
+        if competing_headings == 1 and not is_waterinfo_report(pages):
+            return Classification(
+                predicted_kind=AnalysisKind.PROPERTY_INFORMATION,
+                confidence=1,
+                matched_signals=["information_request", report[0], "request_layout"],
+                classifier_version=CLASSIFIER_VERSION,
+            )
     if pages.pages and is_waterinfo_report(pages):
         return Classification(
             predicted_kind=AnalysisKind.FLOOD_REPORT

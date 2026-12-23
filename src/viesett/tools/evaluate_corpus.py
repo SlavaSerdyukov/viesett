@@ -6,7 +6,7 @@ import json
 from collections import Counter
 from datetime import date
 from pathlib import Path
-from typing import Literal, cast
+from typing import Annotated, Literal, cast
 from uuid import NAMESPACE_URL, uuid5
 
 from pydantic import Field, JsonValue
@@ -14,17 +14,27 @@ from pydantic import Field, JsonValue
 from viesett.coownership.extraction import extract_co
 from viesett.core.config import PROJECT_ROOT, Settings
 from viesett.document_intelligence.association import associate
-from viesett.document_intelligence.classification import classify, require_classification_context
+from viesett.document_intelligence.classification import (
+    classify,
+    effective_kind,
+    require_classification_context,
+)
 from viesett.document_intelligence.extractors import extract_fields
 from viesett.document_intelligence.ocr import read_document
 from viesett.document_intelligence.pdf import ExtractionFailure
-from viesett.document_intelligence.quality import assess_quality
+from viesett.document_intelligence.quality import assess_quality, field_coverage
+from viesett.document_safety.pipeline import (
+    ConservativeSensitiveGate,
+    DevelopmentScanner,
+    SafetyPipeline,
+)
 from viesett.domain.base import Schema
 from viesett.domain.coownership import CO_KINDS
 from viesett.domain.intelligence import (
     UNREADABLE_PAGE_STATES,
     AnalysisKind,
     AssociationStatus,
+    ExtractedField,
     ExtractionStatus,
     PageText,
     PageTextState,
@@ -32,14 +42,45 @@ from viesett.domain.intelligence import (
 from viesett.domain.property import PropertySnapshot
 from viesett.rules.engine import DocumentInput, Fact, RuleContext, evaluate
 
+DocumentKey = Annotated[str, Field(pattern=r"^document\.[a-z0-9_.]+$", max_length=120)]
+
+
+class ExpectedField(Schema):
+    """Private, manually checked values. Never serialized into evaluation output."""
+
+    key: DocumentKey
+    value: str | int | bool | float = Field(repr=False)
+    page: int = Field(ge=1)
+    context: str | None = None
+    currency: str | None = None
+    section: str | None = None
+    effective_date: date | None = None
+
+    def matches(self, actual: ExtractedField) -> bool:
+        return (
+            self.key == actual.key
+            and self.page == actual.page
+            and type(self.value) is type(actual.value)
+            and self.value == actual.value
+            and (self.context is None or self.context == actual.context)
+            and (self.currency is None or self.currency == actual.currency)
+            and (self.section is None or self.section == actual.section)
+            and (self.effective_date is None or self.effective_date == actual.effective_date)
+        )
+
 
 class CorpusEntry(Schema):
     document_id: str = Field(pattern=r"^[a-zA-Z0-9_-]{1,60}$")
     file: str = Field(max_length=240)
     expected_family: AnalysisKind
     language: Literal["nl", "fr", "unknown"]
-    expected_layout_class: Literal["LABELED_TEXT", "SCAN", "COMPLEX_TABLE", "UNSUPPORTED"]
-    expected_key_fields: list[str] = Field(default_factory=list, max_length=100)
+    expected_layout_class: Literal[
+        "LABELED_TEXT", "SCAN", "COMPLEX_TABLE", "MULTI_SECTION", "UNSUPPORTED"
+    ]
+    expected_key_fields: list[DocumentKey] = Field(default_factory=list, max_length=100)
+    expected_observations: list[ExpectedField] = Field(default_factory=list, max_length=300)
+    forbidden_fields: list[DocumentKey] = Field(default_factory=list, max_length=100)
+    manual_kind: AnalysisKind | None = None
 
 
 class CorpusManifest(Schema):
@@ -89,7 +130,7 @@ async def evaluate_corpus(
     local_root = await asyncio.to_thread((PROJECT_ROOT / ".local").resolve)
     if not root.is_relative_to(local_root):
         raise ValueError("Corpus must remain under the private project-local directory")
-    manifest_path = root / "manifest.json"
+    manifest_path = local_file(root, "manifest.json", ".json")
     try:
         raw_manifest = await asyncio.to_thread(read_bounded, manifest_path, 256 * 1024)
     except FileNotFoundError:
@@ -113,6 +154,7 @@ async def evaluate_corpus(
     inputs: list[DocumentInput] = []
     details: list[JsonValue] = []
     attempted = 0
+    safety = SafetyPipeline(DevelopmentScanner(), ConservativeSensitiveGate())
     for number, entry in enumerate(manifest.documents, 1):
         counts = groups.setdefault(entry.expected_family.value, Counter())
         counts["documents"] += 1
@@ -124,13 +166,20 @@ async def evaluate_corpus(
         except (OSError, ValueError):
             counts["input_unavailable"] += 1
             continue
+        outcome = await safety.inspect(Path(entry.file).name, content)
+        if outcome.status != "READY":
+            counts["safety_excluded"] += 1
+            details.append({"document_number": number, "quality": "EXCLUDED"})
+            continue
         try:
             attempted += 1
             pages = await read_document(content, config)
             prediction = classify(pages)
-            kind = prediction.predicted_kind
+            kind = effective_kind(prediction, entry.manual_kind)
             require_classification_context(pages, kind)
-            counts["classification_success"] += kind == entry.expected_family
+            counts["classification_success"] += prediction.predicted_kind == entry.expected_family
+            counts["effective_family_success"] += kind == entry.expected_family
+            counts["manual_selections"] += entry.manual_kind is not None
             status = "PARSED"
             if kind in CO_KINDS:
                 fields, metadata = extract_co(pages, kind)
@@ -141,6 +190,17 @@ async def evaluate_corpus(
                 if not fields:
                     status = "UNSUPPORTED_LAYOUT" if kind == AnalysisKind.UNKNOWN else "UNPARSEABLE"
             found = {f.key for f in fields}
+            coverage = field_coverage(pages, kind, found)
+            remaining = list(fields)
+            matched = 0
+            for expected in entry.expected_observations:
+                hit = next((f for f in remaining if expected.matches(f)), None)
+                if hit:
+                    matched += 1
+                    remaining.remove(hit)
+            counts["semantic_checks"] += len(entry.expected_observations)
+            counts["semantic_matches"] += matched
+            counts["forbidden_field_hits"] += len(found.intersection(entry.forbidden_fields))
             counts["covered_fields"] += len(found & set(entry.expected_key_fields))
             counts["parsing_success"] += status == "PARSED" and bool(fields)
             counts["partial_extraction"] += status == "PARTIALLY_PARSED"
@@ -159,6 +219,10 @@ async def evaluate_corpus(
                 {
                     "document_number": number,
                     "kind": kind.value,
+                    "predicted_kind": prediction.predicted_kind.value,
+                    "semantic_matches": matched,
+                    "semantic_mismatches": len(entry.expected_observations) - matched,
+                    "coverage": cast(JsonValue, coverage),
                     "language_label": entry.language,
                     **page_coverage(pages),
                     "quality": quality.value if quality else None,

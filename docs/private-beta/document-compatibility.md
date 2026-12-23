@@ -19,12 +19,22 @@ Keep documents and manifests under the gitignored `.local/evaluation-corpus/` (o
     "expected_family": "EPC",
     "language": "nl",
     "expected_layout_class": "LABELED_TEXT",
-    "expected_key_fields": ["document.epc.label", "document.epc.issue_date"]
+    "expected_key_fields": ["document.epc.label", "document.epc.issue_date"],
+    "expected_observations": [
+      {"key": "document.epc.label", "page": 1, "value": "E"}
+    ],
+    "forbidden_fields": ["document.soil.risk_ground"]
   }]
 }
 ```
 
-Families use the supported AnalysisKind vocabulary. Layout expectation: LABELED_TEXT / SCAN / COMPLEX_TABLE / UNSUPPORTED. Language: nl / fr / unknown. Maximum 100 entries; bounded manifest/anchor/PDF sizes. Absolute paths, escapes and out-of-root symlinks are rejected. Do not put names, addresses, dispute details or free interview notes into metadata. Duplicate opaque IDs are rejected.
+Families use the supported AnalysisKind vocabulary. Layouts include LABELED_TEXT, MULTI_SECTION, SCAN, COMPLEX_TABLE and UNSUPPORTED. Languages are nl, fr and unknown. Up to 100 entries are accepted with bounded manifest, anchor and PDF sizes. Absolute paths, escapes, out-of-root symlinks and duplicate opaque IDs are rejected. Do not put names, addresses, dispute details or free interview notes into metadata.
+
+The optional observations above are fictional. For authorized material, inspect the source manually before entering any expected value. Keep the manifest private. Use only field names for sensitive fields. Each check requires an exact typed value and page. For money, use a decimal string such as `"125.00"` and supply currency, context and effective_date when known. A section may also be specified. Each extracted observation satisfies at most one check. A Boolean cannot satisfy a numeric expectation. Put the most specific expected observation first if deliberately testing overlapping checks.
+
+The optional `manual_kind` selects the correction path while preserving automatic predictions. The family counters distinguish `classification_success` and `effective_family_success`. Check `semantic_matches` against `semantic_checks`, review the per-document mismatch counts and inspect `forbidden_field_hits`. These measure only the stated expectations. Semantic checks are counted for parsed entries. Review unavailable, failed, safety-excluded and OCR-required files separately so that failures are visible.
+
+Only supply independently authorized, pre-vetted files. Never export quarantined documents to this harness. Local development safety checks exclude recognized active or sensitive inputs before parsing. They cannot establish production malware clearance or detect every scanned identifier.
 
 ```sh
 uv run python -m viesett.tools.evaluate_corpus
@@ -33,7 +43,7 @@ uv run python -m viesett.tools.evaluate_corpus --authorized
 
 Real material requires explicit operator acknowledgement; this flag is not third-party consent or legal approval. An optional local `property_snapshot` JSON filename can reference a normalized PropertySnapshot for association and bounded M3 rule-impact counts. Without it, those results are NOT_EVALUATED. The anchor is not fetched or independently verified live. Full M4 cross-document impact must be evaluated inside the private dossier workflow; the offline report states that limit.
 
-Output aggregates classification, extraction, association and rule-code counts by family. Document-level diagnostics use ordinal numbers and include field keys, expected-field presence, important missing-field names and safe OCR results. Field presence coverage includes expected fields on failed/OCR inputs in its denominator. Value accuracy requires separate evaluation. Co-ownership extraction supplies observed language. Manifest language/layout entries describe operator expectations. Reports omit names, paths, input IDs, raw text and values. If an evaluation temporarily links stored source files, remove those links and any exported identity snapshot when the run finishes.
+Output aggregates classification, extraction, association and rule-code counts by family. Document-level diagnostics use ordinal numbers and include field keys, expected-field presence, important missing-field names, semantic match counts and safe OCR results. Field presence coverage includes expected fields on failed/OCR inputs in its denominator. Co-ownership extraction supplies observed language. Manifest language/layout entries describe operator expectations. Reports omit names, paths, input IDs, raw text and values. Remove temporary links and any exported identity snapshot when the run finishes.
 
 ## CoreGraphics compatibility adapter on macOS
 

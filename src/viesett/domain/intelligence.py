@@ -15,6 +15,7 @@ class AnalysisKind(StrEnum):
     ELECTRICAL_INSPECTION = "ELECTRICAL_INSPECTION"
     SOIL_CERTIFICATE = "SOIL_CERTIFICATE"
     FLOOD_REPORT = "FLOOD_REPORT"
+    PROPERTY_INFORMATION = "PROPERTY_INFORMATION"
     SYNDIC_INFORMATION = "SYNDIC_INFORMATION"
     AGM_MINUTES = "AGM_MINUTES"
     EXTRAORDINARY_AGM_MINUTES = "EXTRAORDINARY_AGM_MINUTES"
@@ -152,6 +153,7 @@ class ExtractedField(Schema):
     currency: Literal["EUR", "USD", "GBP"] | None = None
     context: str | None = Field(default=None, max_length=120)
     group: str = Field(default="root", max_length=80)
+    section: str | None = Field(default=None, max_length=80)
 
 
 class CoMetadata(Schema):
@@ -181,6 +183,7 @@ class AnalysisOut(Schema):
     co_metadata: CoMetadata | None = None
     association: Association
     fields: list[ExtractedField]
+    field_coverage: dict[str, str] | None = None
     evidence_ids: list[UUID]
     page_count: int
     parser_version: str

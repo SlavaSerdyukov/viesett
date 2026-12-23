@@ -129,7 +129,7 @@ def evaluate(context: CrossDocumentContext, input_hash: str = "") -> CoSnapshot:
     for doc, association in zip(co_docs, associations, strict=True):
         dates = [
             value
-            for name in ("as_of", "response_date", "meeting_date", "balance_date")
+            for name in ("as_of", "document_date", "response_date", "meeting_date", "balance_date")
             if (value := fact_date(doc.one(name))) is not None
         ]
         if dates and max(dates) > context.evaluation_date:
@@ -475,6 +475,8 @@ def evaluate(context: CrossDocumentContext, input_hash: str = "") -> CoSnapshot:
     }
     for code, key in components.items():
         facts = [f for d in matched for f in d.all(key)]
+        if code in {"WORKING_CAPITAL", "RESERVE_CAPITAL"}:
+            facts = [f for f in facts if f.field.context == "BUILDING"]
         status = PackageStatus.PRESENT if facts else PackageStatus.MISSING
         if code == "SELLER_ARREARS":
             facts = [
@@ -490,6 +492,20 @@ def evaluate(context: CrossDocumentContext, input_hash: str = "") -> CoSnapshot:
                 if facts
                 else PackageStatus.MISSING
             )
+            declared_none = [
+                f
+                for d in matched
+                if d.value("lot") and (not lot or str(d.value("lot")) == lot)
+                for f in d.all("arrears_none")
+                if f.field.value is True
+            ]
+            if declared_none:
+                status = (
+                    PackageStatus.PARTIAL
+                    if status == PackageStatus.PRESENT
+                    else PackageStatus.EXPLICIT_NONE
+                )
+                facts.extend(declared_none)
         if code == "RESERVE_CAPITAL_CALLS":
             reserve_calls = [c for c in calls if c.fund_type == "RESERVE_CAPITAL"]
             status = (
