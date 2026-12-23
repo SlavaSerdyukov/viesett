@@ -68,9 +68,15 @@ async def run(mode: str) -> None:
                 await db.commit()
                 return
             assert not old.current
+            expected = "2026-12-23-m91b" if mode == "verify-context" else "2026-12-20-m9"
+            previous = await db.scalar(
+                select(PolicyVersion).where(PolicyVersion.version == "2026-12-20-m9")
+            )
+            assert previous and previous.current == (mode != "verify-context")
+            assert "Contextual explanations" not in previous.text
             assert await db.scalar(
                 select(PolicyVersion.id).where(
-                    PolicyVersion.version == "2026-12-20-m9", PolicyVersion.current.is_(True)
+                    PolicyVersion.version == expected, PolicyVersion.current.is_(True)
                 )
             )
             assert await db.scalar(

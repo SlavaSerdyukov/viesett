@@ -8,6 +8,7 @@ import type {
   BrowserSessionResponse,
   ListingPreview,
   AssistantHome,
+  ContextReview,
   Conversation,
 } from "./contracts";
 let token: string | null = null;
@@ -103,10 +104,24 @@ export const api = {
       method: "POST",
       body: JSON.stringify({ language }),
     }),
-  ask: (id: string, cid: string, question: string, notice: string | null) =>
+  reviewQuestion: (id: string, cid: string, question: string) =>
+    request<ContextReview>(
+      `/workspaces/${id}/assistant/conversations/${cid}/preview`,
+      { method: "POST", body: JSON.stringify({ question }) },
+    ),
+  ask: (
+    id: string,
+    cid: string,
+    question: string,
+    notice: string | null,
+    confirmation?: string,
+  ) =>
     request<Conversation>(
       `/workspaces/${id}/assistant/conversations/${cid}/messages`,
-      { method: "POST", body: JSON.stringify({ question, notice }) },
+      {
+        method: "POST",
+        body: JSON.stringify({ question, notice, confirmation }),
+      },
     ),
   deleteConversation: (id: string, cid: string) =>
     request<void>(`/workspaces/${id}/assistant/conversations/${cid}`, {

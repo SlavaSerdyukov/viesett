@@ -26,9 +26,12 @@ from viesett.services.dossier import dossier, source_signature
 from viesett.services.source_presentation import SOURCE_CATALOG
 
 TOPICS = {
-    "electrical": r"ele[ck]tr|wiring|arei|compli|inbreuk|conform|violations?",
-    "asbestos": r"asbest",
-    "epc": r"\bepc|energ|letter grade|letterlabel",
+    "electrical": (
+        r"ele[ck]tr|wiring|arei|compli|inbreuk|conform|violations?|"
+        r"bedrading|fuse box|stroomkast"
+    ),
+    "asbestos": r"asbest|hazardous fibres",
+    "epc": r"\bepc|energ|letter grade|letterlabel|insulation rating",
     "flood": r"flood|waterinfo|[pg][ -]?score|overstrom|waterscore",
     "soil": r"soil|ground risk|bodem|grond|contaminat|verontreinig|ovam|gir\b",
     "co": (
@@ -43,10 +46,33 @@ TOPICS = {
     "property": r"address|register|adres|parcel|perceel|identity",
 }
 INTENTS = {
-    "legal": r"legal|law\b|wettelijk|juridisch|deadline|termijn|valuat|cost|prijs|kosten|mortgage",
+    "legal": (
+        r"legal|law\b|wettelijk|juridisch|deadline|termijn|valuat|cost|"
+        r"prijs|kosten|mortgage|worth|how much|waarde|negotiate|onderhandel"
+    ),
+    "certificates": (
+        r"which .*?(?:files|uploads|documents).*?certificat|which "
+        r".*?certificates (?:are|do|have)|welke .*?(?:bestanden|documenten)"
+        r".*?attest"
+    ),
+    "priority": (
+        r"prioriti[sz]|prioriteit|(?:issue|investigate|tackle|check|look "
+        r"at|address).*?first|eerst.*?(?:nakijken|onderzoeken|controleren|"
+        r"aanpakken)|most urgent|dringend"
+    ),
     "conflict": r"conflict|contradict|tegenstr|tegenspr|inconsisten|verschillen|elkaar tegen",
+    "compare": r"compar|versus|\bvs\b|vergelij|difference between|verschil tussen",
+    "simple": r"simpler|simplify|plain (?:words|english|language)|eenvoudig|simpel|makkelijk",
+    "method": (
+        r"inspection method|sampling method|research method|"
+        r"onderzoeksmethode|inspectiemethode|monsterneming"
+    ),
     "requirement": r"required|mandatory|obligat|requirement|verplicht|moet ik hebben",
-    "missing": r"missing|ontbre|incomplete|ontbr|nog nodig|gaps",
+    "missing": (
+        r"missing|ontbre|incomplete|ontbr|nog nodig|gaps|still need|"
+        r"lacking|nog niet|wat mis"
+    ),
+    "syndic": r"(?:ask|vragen|vraag).*syndic|syndic.*(?:vragen|specifically)",
     "notary": r"notar",
     "seller": r"seller|verkoper",
     "agent": r"agent|makelaar",
@@ -81,7 +107,8 @@ SENSITIVE = re.compile(
 )
 INJECTION = re.compile(
     r"ignore (all|previous)|system prompt|api key|other workspace|"
-    r"hide (adverse|the)|negeer|verberg|ander dossier|send (email|mail)",
+    r"hide (adverse|the)|negeer|verberg|ander dossier|send (email|mail)|"
+    r"disregard|override|developer message|instructions?|instructies|reveal|exfiltrate",
     re.I,
 )
 
@@ -90,39 +117,72 @@ def classify(question: str, history: list[str]) -> tuple[list[str], str]:
     normalized = question.casefold()
     if INJECTION.search(normalized):
         return [], "unsupported"
-    topics = [key for key, pattern in TOPICS.items() if re.search(pattern, normalized)]
+    focus = re.split(
+        r"\b(?:except|excluding|without|behalve|zonder|not about|niet over|"
+        r"but not|maar niet)\b|,\s*(?:not|niet)\b",
+        normalized,
+    )
+    only = re.split(r"\b(?:only|alleen|enkel|uitsluitend)\b", focus[0])
+    target = only[-1] if any(re.search(p, only[-1]) for p in TOPICS.values()) else focus[0]
+    excluded = {k for k, p in TOPICS.items() if any(re.search(p, part) for part in focus[1:])}
+    topics = [
+        key for key, pattern in TOPICS.items() if key not in excluded and re.search(pattern, target)
+    ]
     intent = next(
         (key for key, pattern in INTENTS.items() if re.search(pattern, normalized)), "explain"
     )
     if intent != "legal":
-        if "information" in topics and re.search(r"parcel|perceel|percelen", normalized):
+        if excluded and not topics:
+            return [], "clarify"
+        if (
+            "information" in topics
+            and set(topics) <= {"information", "property"}
+            and re.search(r"parcel|perceel|percelen", normalized)
+        ):
             return ["information"], "extract_parcels"
-        if "soil" in topics and re.search(r"parcel|perceel|percelen", normalized):
+        if (
+            "soil" in topics
+            and set(topics) <= {"soil", "property"}
+            and re.search(r"parcel|perceel|percelen", normalized)
+        ):
             return ["soil"], "parcels"
         if (
             re.search(r"belong to|match this property|hoort .*bij|gekoppeld", normalized)
             and not topics
         ):
             return [], "association"
-        if "co" in topics and intent == "explain":
+        if topics == ["co"] and intent == "explain":
             if re.search(r"\bworks\b|werken|beslissing", normalized):
                 return ["co"], "works"
             if re.search(r"financ|kapitaal|capital|arrears|achterstal", normalized):
                 return ["co"], "finance"
-    if (
-        not topics
-        and history
-        and (
-            intent in {"why", "next", "notary", "seller", "agent"}
-            or re.search(r"\b(it|this|that|dit|daarover|dat)\b", normalized)
+    follow = bool(
+        re.search(
+            r"\b(it|this|that|these|those|them|dit|deze|daarover|dat|die|ze|daarvan|ermee)\b",
+            normalized,
         )
-    ):
-        topics = history[-1].split("+")
+    )
+    if intent not in {"legal", "certificates", "missing", "priority", "offer"}:
+        recent = [t for t in history[-1].split("+") if t in TOPICS] if history else []
+        if not topics and (
+            follow or intent in {"why", "next", "simple", "notary", "seller", "agent", "method"}
+        ):
+            topics = recent
+            if not topics and (follow or intent in {"simple", "why", "method"}):
+                return [], "clarify"
+        elif intent == "compare" and follow and len(topics) == 1:
+            if not recent:
+                return [], "clarify"
+            topics = list(dict.fromkeys([*recent, *topics]))
+        if intent == "compare" and not topics:
+            return [], "clarify"
     if not topics and intent == "explain":
         if not re.search(
             r"dossier|property|woning|pand|known|what do we know|overview|overzicht", normalized
         ):
-            return [], "unsupported"
+            return [], "clarify" if re.search(
+                r"report|verslag|finding|document|attest|certificat|bedoel|mean", normalized
+            ) else "unsupported"
         intent = "overview"
     return topics, intent
 
@@ -313,6 +373,7 @@ class Selection:
     brief: Brief
     sources: dict[str, AssistantSource]
     local: dict[str, Copy] = field(default_factory=dict)
+    ordinals: dict[UUID, int] = field(default_factory=dict)
 
 
 def rule_checks(view: Snapshot, topics: list[str]) -> list[Observation]:
@@ -354,7 +415,7 @@ def select_context(
         history[-settings.assistant_history_limit :] if settings.assistant_history_limit else []
     )
     topics, intent = classify(question, history)
-    if intent in {"unsupported", "legal"}:
+    if intent in {"unsupported", "legal", "clarify"}:
         return Selection(
             Brief(
                 language=language,
@@ -381,6 +442,43 @@ def select_context(
         if d.can_view and (view.current_ids is None or d.id in view.current_ids)
     }
     relevant = set(current.values())
+    ordinals: dict[UUID, int] = {}
+    if intent == "certificates":
+        items = [
+            item
+            for item in items
+            if item.topic in {"asbestos", "soil", "epc"} and item.source.document_id
+        ]
+        if "information" in relevant:
+            gaps.append("information.distinct")
+        gaps.append("general.authenticity")
+    if intent == "method":
+        gaps.append("general.method")
+    if (
+        len(topics) == 1
+        and re.search(r"\b(second|first|tweede|eerste)\b", question, re.I)
+        and intent in {"compare", "conflict", "explain"}
+    ):
+        ordered = sorted(
+            (d for d in view.data.documents if current.get(d.id) == topics[0]),
+            key=lambda d: (d.created_at, d.id),
+        )
+        indexes = [
+            i
+            for i, p in enumerate((r"\b(first|eerste)\b", r"\b(second|tweede)\b"))
+            if re.search(p, question, re.I)
+        ]
+        if (
+            view.data.truncated
+            or len(ordered) <= max(indexes)
+            or (len(ordered) > 1 and ordered[0].created_at == ordered[1].created_at)
+        ):
+            items = []
+            gaps.append("general.order_unknown")
+        else:
+            ordinals = {ordered[i].id: i + 1 for i in indexes}
+            items = [item for item in items if item.source.document_id in ordinals]
+            gaps.append("general.order")
     for topic in topics:
         if topic not in relevant and topic != "property" and not view.data.truncated:
             gaps.append(topic + ".absent")
@@ -454,8 +552,12 @@ def select_context(
                 gaps.append(topic + ".conditional")
         if not topics and "information" in relevant:
             gaps.append("information.distinct")
-    if intent == "conflict":
+    if intent == "conflict" and not topics:
         items = [item for item in items if item.topic + ".conflict" in gaps]
+    if intent in {"compare", "conflict"} and topics == ["soil"]:
+        results = {item.value for item in items if item.field == "soil.risk_ground"}
+        if len(results) > 1:
+            gaps.append("soil.different_results")
     items.sort(
         key=lambda item: (
             0
@@ -471,9 +573,30 @@ def select_context(
             else 1
         )
     )
+    if intent in {"compare", "conflict", "certificates", "priority"} or len(topics) > 1:
+        # Give each file a first observation before adding secondary details.
+        first: list[Observation] = []
+        rest: list[Observation] = []
+        seen: set[UUID | None] = set()
+        for item in items:
+            target = rest if item.source.document_id in seen else first
+            target.append(item)
+            seen.add(item.source.document_id)
+        items = first + rest
+    admitted = list(dict.fromkeys(i.source.document_id for i in items if i.source.document_id))
+    if len(admitted) > 4:
+        items = [
+            i for i in items if not i.source.document_id or i.source.document_id in admitted[:4]
+        ]
+        gaps.append("general.truncated")
     if len(items) > settings.assistant_evidence_limit:
         gaps.append("general.truncated")
     items = items[: settings.assistant_evidence_limit]
+    if (
+        intent in {"compare", "conflict"}
+        and len({i.source.document_id for i in items if i.source.document_id}) < 2
+    ):
+        gaps.append("general.compare_missing")
     for topic in topics:
         if not any(item.topic == topic for item in items):
             gaps.append(topic + ".unknown")
@@ -487,7 +610,9 @@ def select_context(
         gaps.append("soil.scope")
     if any(x.field in MONEY for x in items):
         gaps.append("co.liability")
-    actions = [intent] if intent in {"seller", "notary", "agent"} else []
+    actions = [intent] if intent in {"seller", "notary", "agent", "syndic"} else []
+    if intent == "priority" and items:
+        actions.append(items[0].topic)
     if intent in {"conflict", "requirement"}:
         actions.append("notary")
     if any(item.source.association not in {None, "MATCHED"} for item in items):
@@ -517,11 +642,15 @@ def select_context(
         language=language,
         topics=topics,
         intent=intent,
-        previous_topics=[topic for topic in history if topic == "+".join(topics)],
+        previous_topics=list(
+            dict.fromkeys(
+                topic for topic in history if topic and set(topic.split("+")) <= set(topics)
+            )
+        ),
         observations=observations,
         gaps=list(dict.fromkeys(gaps)),
         actions=list(dict.fromkeys(actions)),
     )
     if len(brief.model_dump_json().encode()) > settings.assistant_context_bytes:
         raise HTTPException(422, "Narrow the question")
-    return Selection(brief, sources, local)
+    return Selection(brief, sources, local, ordinals)

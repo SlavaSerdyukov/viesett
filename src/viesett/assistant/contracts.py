@@ -8,12 +8,13 @@ from viesett.domain.base import Schema
 from viesett.domain.types import Authority
 
 Language = Literal["en", "nl"]
-Mode = Literal["disabled", "simulated", "openai"]
+Mode = Literal["disabled", "deterministic", "simulated", "openai", "contextual"]
 
 
 class Ask(Schema):
     question: str = Field(min_length=1, max_length=1500)
     notice: str | None = Field(default=None, max_length=64)
+    confirmation: str | None = Field(default=None, max_length=160)
 
 
 class NewConversation(Schema):
@@ -36,6 +37,14 @@ class Claim(Schema):
     source: AssistantSource
 
 
+class Interpretation(Schema):
+    text: str
+    source: AssistantSource
+    quote: str | None = None
+    start: int | None = None
+    end: int | None = None
+
+
 class Answer(Schema):
     summary: str
     claims: list[Claim]
@@ -44,6 +53,23 @@ class Answer(Schema):
     buyer_questions: list[str]
     follow_up: str | None
     simulated: bool
+    origin: Literal["local", "simulation", "structured", "contextual", "contextual_mock"] | None = (
+        None
+    )
+    interpretations: list[Interpretation] = Field(default_factory=list)
+    clarification: str | None = None
+
+
+class ContextReview(Schema):
+    question: str
+    focus: list[str]
+    observations: list[str]
+    limitations: list[str]
+    excerpts: list[str]
+    processor: str
+    region: str
+    notice: str
+    confirmation: str
 
 
 class Turn(Schema):

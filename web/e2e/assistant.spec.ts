@@ -78,6 +78,31 @@ test("@assistant grounded buyer conversation", async ({ page }, info) => {
   await expect(page.getByText("Target page 1", { exact: true })).toBeVisible();
   await page.goBack();
   await expect(page.locator(".assistant-turn")).toHaveCount(5);
+  await ask(
+    page,
+    "Compare the electrical and asbestos findings.",
+    "non-compliance",
+  );
+  await expect(page.locator(".assistant-turn").last()).toContainText(
+    "niet-asbestveilig",
+  );
+  await ask(page, "Explain that in simpler terms.", "In short");
+  await expect(page.locator(".assistant-turn").last()).toContainText(
+    "niet-asbestveilig",
+  );
+  await ask(
+    page,
+    "Only tell me about the electrical installation.",
+    "non-compliance",
+  );
+  await expect(page.locator(".assistant-turn").last()).not.toContainText(
+    "niet-asbestveilig",
+  );
+  expect(
+    await page.evaluate(
+      () => document.documentElement.scrollWidth <= innerWidth,
+    ),
+  ).toBe(true);
   await page.getByRole("button", { name: "Delete conversation" }).click();
   await page.getByRole("button", { name: "Delete permanently" }).click();
   await expect(page.locator(".assistant-turn")).toHaveCount(0);
@@ -136,4 +161,77 @@ test("@assistant incomplete EPC and disabled assistant @desktop", async ({
   await expect(
     page.getByRole("heading", { name: "Dossier completeness" }),
   ).toBeVisible();
+});
+
+test("@context-review is optional and cancelling never sends the question", async ({
+  page,
+}) => {
+  await page.goto("/");
+  await page.getByRole("button", { name: "Explore a sample dossier" }).click();
+  await page.getByRole("button", { name: "Start private evaluation" }).click();
+  await page.getByRole("checkbox").check();
+  await page.getByRole("button", { name: "Continue", exact: true }).click();
+  await expect(
+    page.getByRole("heading", { name: "Dossier completeness" }),
+  ).toBeVisible({ timeout: 30000 });
+  // Present the reviewed UI on the isolated demo backend. All generation stays simulated.
+  await page.route("**/assistant?language=*", async (route) => {
+    const response = await route.fetch();
+    await route.fulfill({
+      response,
+      json: {
+        ...(await response.json()),
+        mode: "contextual",
+        notice: "synthetic",
+        processor: "Fixture processor",
+        region: "EU",
+      },
+    });
+  });
+  await page.route("**/assistant/conversations/*/preview", async (route) => {
+    await route.fulfill({
+      json: {
+        question: "what does the electrical report say?",
+        excerpts: [],
+        focus: [],
+        observations: ["File 1 · Electrical inspection · Non-compliance"],
+        limitations: ["Check the original."],
+        processor: "Fixture processor",
+        region: "EU",
+        notice: "synthetic",
+        confirmation: "synthetic",
+      },
+    });
+  });
+  const messages: unknown[] = [];
+  page.on("request", (request) => {
+    if (request.url().endsWith("/messages"))
+      messages.push(request.postDataJSON());
+  });
+  await page.getByRole("link", { name: "Assistant", exact: true }).click();
+  await page
+    .getByLabel("Your question")
+    .fill("What does the electrical report say?");
+  await page.getByRole("button", { name: "Review for AI explanation" }).click();
+  const dialog = page.getByRole("dialog");
+  await expect(dialog).toContainText("Fixture processor");
+  await expect(dialog).toContainText("File 1 · Electrical inspection");
+  expect(await dialog.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(
+    true,
+  );
+  await dialog.getByRole("button", { name: "Keep local" }).click();
+  await expect(dialog).toHaveCount(0);
+  expect(messages).toEqual([]);
+  await page.getByRole("button", { name: "Ask locally" }).click();
+  await expect(page.locator(".assistant-turn").last()).toContainText(
+    "non-compliance",
+  );
+  expect(messages).toEqual([
+    { question: "What does the electrical report say?", notice: null },
+  ]);
+  // The reply renders before the conversation list finishes refreshing.
+  await expect(
+    page.getByRole("button", { name: "New conversation" }),
+  ).toBeEnabled();
+  await page.unrouteAll({ behavior: "wait" });
 });

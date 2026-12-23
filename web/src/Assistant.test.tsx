@@ -50,6 +50,9 @@ const chat: Conversation = {
         buyer_questions: [],
         follow_up: "What next?",
         simulated: true,
+        origin: "simulation",
+        clarification: null,
+        interpretations: [],
       },
     },
   ],
@@ -198,4 +201,103 @@ it("requires the contextual external notice before asking", async () => {
   expect(api.acknowledge).toHaveBeenCalledWith("current");
   await userEvent.click(submit);
   expect(api.ask).toHaveBeenCalledWith("wid", "one", "EPC?", "current");
+});
+
+const contextual: AssistantHome = {
+  ...home,
+  mode: "contextual",
+  notice: "policy",
+  processor: "Test processor",
+  region: "EU",
+};
+const preview = {
+  question: "what does this mean?",
+  focus: ["Soil"],
+  observations: ["File 1 · Soil"],
+  limitations: ["Check the original."],
+  excerpts: ["File 1 · Visual inspection."],
+  processor: "Test processor",
+  region: "EU",
+  notice: "policy",
+  confirmation: "single",
+};
+it("reviews exactly one selection and requires a new review after cancellation", async () => {
+  vi.mocked(api.assistant).mockResolvedValue(contextual);
+  vi.spyOn(api, "reviewQuestion").mockResolvedValue(preview);
+  vi.spyOn(api, "acknowledge").mockResolvedValue();
+  mount();
+  await userEvent.type(
+    await screen.findByLabelText("Your question"),
+    "What does this mean?",
+  );
+  await userEvent.click(screen.getByText("Review for AI explanation"));
+  expect(await screen.findByRole("dialog")).toHaveTextContent(
+    "File 1 · Visual inspection.",
+  );
+  expect(api.ask).not.toHaveBeenCalled();
+  await userEvent.click(screen.getByText("Keep local"));
+  expect(api.acknowledge).not.toHaveBeenCalled();
+  await userEvent.click(screen.getByText("Review for AI explanation"));
+  await userEvent.click(await screen.findByText("Confirm and send once"));
+  expect(api.reviewQuestion).toHaveBeenCalledTimes(2);
+  expect(api.acknowledge).toHaveBeenCalledWith("policy");
+  expect(api.ask).toHaveBeenCalledWith(
+    "wid",
+    "one",
+    "What does this mean?",
+    "policy",
+    "single",
+  );
+  expect(screen.queryByRole("dialog")).toBeNull();
+});
+it("offers a local answer when external preparation fails", async () => {
+  vi.mocked(api.assistant).mockResolvedValue(contextual);
+  vi.spyOn(api, "reviewQuestion").mockRejectedValue(new ApiError(422));
+  mount();
+  await userEvent.type(
+    await screen.findByLabelText("Your question"),
+    "EPC for Alice?",
+  );
+  await userEvent.click(screen.getByText("Review for AI explanation"));
+  expect(await screen.findByText(/cannot be shared safely/)).toBeVisible();
+  expect(api.ask).not.toHaveBeenCalled();
+  await userEvent.click(screen.getByText("Ask locally"));
+  expect(api.ask).toHaveBeenCalledWith("wid", "one", "EPC for Alice?", null);
+});
+it("shows Dutch simulated interpretations, source links and clarification", async () => {
+  const answer = chat.turns[0].answer;
+  const nl = {
+    ...chat,
+    language: "nl" as const,
+    turns: [
+      {
+        ...chat.turns[0],
+        answer: {
+          ...answer,
+          origin: "contextual_mock" as const,
+          clarification: "Welk verslag bedoelt u?",
+          interpretations: [
+            {
+              text: "Controleer de methode.",
+              source: answer.claims[0].source,
+              quote: "Visueel onderzoek",
+              start: 0,
+              end: 18,
+            },
+          ],
+        },
+      },
+    ],
+  };
+  vi.mocked(api.assistant).mockResolvedValue({
+    ...contextual,
+    conversations: [nl],
+  });
+  vi.mocked(api.conversation).mockResolvedValue(nl);
+  mount();
+  expect(await screen.findByText("Gesimuleerde interpretatie")).toBeVisible();
+  expect(screen.getByText("Welk verslag bedoelt u?")).toBeVisible();
+  expect(screen.getByText("Visueel onderzoek")).toBeVisible();
+  expect(screen.getAllByRole("link", { name: /pagina 3/ })).toHaveLength(2);
+  expect(screen.getByText("Bekijk selectie voor AI-uitleg")).toBeVisible();
 });

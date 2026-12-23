@@ -6,8 +6,15 @@ from sqlalchemy import func, select
 from viesett.api.dependencies import Db, UserId, runtime
 from viesett.assistant.answers import suggestions
 from viesett.assistant.context import snapshot
-from viesett.assistant.contracts import Ask, AssistantHome, Conversation, Language, NewConversation
-from viesett.assistant.service import access, active, ask, conversation, find, info
+from viesett.assistant.contracts import (
+    Ask,
+    AssistantHome,
+    ContextReview,
+    Conversation,
+    Language,
+    NewConversation,
+)
+from viesett.assistant.service import access, active, ask, conversation, find, info, preview
 from viesett.db.assistant_models import BuyerConversation
 from viesett.db.product_models import DemoWorkspace
 from viesett.services.ownership import owned_workspace
@@ -78,6 +85,14 @@ async def read(wid: UUID, cid: UUID, request: Request, db: Db, user: UserId) -> 
     return conversation(await find(db, config, wid, cid), view.revision)
 
 
+@router.post("/conversations/{cid}/preview")
+async def review(
+    wid: UUID, cid: UUID, data: Ask, request: Request, db: Db, user: UserId
+) -> ContextReview:
+    app = runtime(request)
+    return await preview(db, user, wid, cid, data, app.settings, app.storage)
+
+
 @router.post("/conversations/{cid}/messages")
 async def send(
     wid: UUID, cid: UUID, data: Ask, request: Request, db: Db, user: UserId
@@ -90,6 +105,8 @@ async def send(
         data,
         runtime(request).settings,
         getattr(request.app.state, "assistant_provider", None),
+        getattr(request.app.state, "contextual_provider", None),
+        runtime(request).storage,
     )
 
 

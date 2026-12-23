@@ -1,4 +1,4 @@
-"""Providers return a reading plan, never prose, URLs, source details or tools."""
+"""M9 reading plans and a shared single-call, size-bounded transport."""
 
 import json
 from dataclasses import dataclass
@@ -47,18 +47,21 @@ class Provider(Protocol):
     async def generate(self, brief: Brief) -> Result: ...
 
 
+def local_plan(brief: Brief) -> Plan:
+    return Plan(
+        references=[fact.ref for fact in brief.observations],
+        next_step=brief.actions[0],
+        emphasis="missing"
+        if not brief.observations
+        else "check"
+        if brief.intent in {"seller", "notary", "agent", "next", "offer"}
+        else "evidence",
+    )
+
+
 class Simulated:
     async def generate(self, brief: Brief) -> Result:
-        plan = Plan(
-            references=[fact.ref for fact in brief.observations],
-            next_step=brief.actions[0],
-            emphasis="missing"
-            if not brief.observations
-            else "check"
-            if brief.intent in {"seller", "notary", "agent", "next", "offer"}
-            else "evidence",
-        )
-        return Result(plan.model_dump_json().encode(), 0)
+        return Result(local_plan(brief).model_dump_json().encode(), 0)
 
 
 class ProviderFailure(Exception):
@@ -82,6 +85,11 @@ class OpenAI:
         self.transport = transport
 
     async def generate(self, brief: Brief) -> Result:
+        return await self.respond(brief, INSTRUCTIONS, "buyer_plan", Plan)
+
+    async def respond(
+        self, brief: Schema, instructions: str, name: str, output: type[Schema]
+    ) -> Result:
         settings = self.config
         key = settings.assistant_api_key
         if not key:
@@ -89,15 +97,15 @@ class OpenAI:
         body = {
             "model": settings.assistant_model,
             "store": False,
-            "instructions": INSTRUCTIONS,
+            "instructions": instructions,
             "input": brief.model_dump_json(),
             "max_output_tokens": settings.assistant_output_tokens,
             "text": {
                 "format": {
                     "type": "json_schema",
-                    "name": "buyer_plan",
+                    "name": name,
                     "strict": True,
-                    "schema": Plan.model_json_schema(),
+                    "schema": output.model_json_schema(),
                 }
             },
         }

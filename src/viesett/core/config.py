@@ -14,7 +14,11 @@ class Settings(BaseSettings):
     )
 
     environment: Literal["development", "test", "production"] = "development"
-    assistant_provider: Literal["disabled", "simulated", "openai"] = "disabled"
+    assistant_provider: Literal[
+        "disabled", "deterministic", "simulated", "openai", "contextual"
+    ] = "disabled"
+    assistant_context_reviewed: bool = False
+    assistant_sections_reviewed: bool = False
     assistant_model: str = Field(default="", max_length=100)
     assistant_api_key: SecretStr | None = None
     assistant_processor: str = Field(default="", max_length=120)

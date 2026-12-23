@@ -81,13 +81,15 @@ jobs:
       - run: uv run python scripts/verify_m9_upgrade.py seed
       - run: uv run alembic upgrade 89d0ad10c954
       - run: uv run python scripts/verify_m9_upgrade.py verify
-      - run: uv run alembic upgrade head
+      - run: uv run alembic upgrade 91ae45b912ef
       - run: uv run python scripts/verify_m9_upgrade.py verify
       - run: uv run python scripts/verify_m91_upgrade.py
+      - run: uv run alembic upgrade head
+      - run: uv run python scripts/verify_m9_upgrade.py verify-context
       - run: uv run alembic downgrade 89d0ad10c954
       - run: uv run python scripts/verify_m9_upgrade.py verify
       - run: uv run alembic upgrade head
-      - run: uv run python scripts/verify_m9_upgrade.py verify
+      - run: uv run python scripts/verify_m9_upgrade.py verify-context
       - run: uv run python scripts/verify_m71_upgrade.py cleanup
       - run: uv run alembic downgrade base
       - run: uv run alembic upgrade head
@@ -108,8 +110,9 @@ jobs:
       - run: npx playwright install --with-deps chromium firefox webkit
         working-directory: web
       # Use separate app processes so the groups do not share the session limiter.
-      - run: npm --prefix web run e2e -- --project desktop --project tablet --project mobile --grep-invert '@background-ocr|@assistant'
+      - run: npm --prefix web run e2e -- --project desktop --project tablet --project mobile --grep-invert '@background-ocr|@assistant|@context-review'
       - run: npm --prefix web run e2e -- --project desktop --project tablet --project mobile --grep @assistant
+      - run: npm --prefix web run e2e -- --project desktop --project tablet --project mobile --grep @context-review
       - run: npm --prefix web run e2e -- --project firefox --project webkit
       - run: npm --prefix web run e2e -- --project desktop --grep @background-ocr
   portable-ocr:

@@ -77,6 +77,23 @@
 .assistant-input small {
   flex: 1 1 230px;
 }
+.assistant-input > .button {
+  margin-top: 12px;
+}
+.assistant-review {
+  overflow-wrap: anywhere;
+  line-height: 1.55;
+}
+.assistant-review blockquote,
+.assistant-interpretations {
+  margin: 12px 0;
+  padding: 14px 18px;
+  background: #edf2e8;
+  border-radius: 8px;
+}
+.assistant-interpretations .assistant-claim:last-child {
+  margin-bottom: 0;
+}
 .assistant-turn {
   padding: 8px 0 18px;
 }

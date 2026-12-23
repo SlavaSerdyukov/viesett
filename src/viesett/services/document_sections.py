@@ -1,4 +1,4 @@
-"""Internal, ephemeral, untrusted excerpts. Never pass these to assistant providers."""
+"""Internal, ephemeral, untrusted excerpts. Never forward a LocalSection to a provider."""
 
 import asyncio
 import hashlib
@@ -45,6 +45,7 @@ class LocalSection:
     generation: int
     start: int
     text: str = field(repr=False)
+    whole_line: bool = False
 
 
 HEADINGS = {
@@ -117,6 +118,10 @@ def ranked_sections(
                         run.generation,
                         start,
                         page.text[start : start + 520],
+                        (start == 0 or page.text[start - 1] == "\n")
+                        and (
+                            "\n" in page.text[start : start + 520] or start + 520 >= len(page.text)
+                        ),
                     ),
                 )
             )

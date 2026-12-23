@@ -38,6 +38,12 @@ PROMPTS = {
     "notary": ("What should I ask the notary?", "Wat moet ik de notaris vragen?"),
 }
 ACTIONS = {
+    "syndic": (
+        "Ask the syndic for the latest approved accounts, meeting minutes "
+        "and any calls for funds for your lot.",
+        "Vraag de syndicus om de laatste goedgekeurde rekeningen, notulen "
+        "en eventuele opvragingen voor uw kavel.",
+    ),
     "information": (
         "Check the original extract and request the relevant certificate separately.",
         "Controleer het originele uittreksel en vraag het relevante attest apart op.",
@@ -92,6 +98,35 @@ ACTIONS = {
     ),
 }
 GAPS = {
+    "different_results": (
+        "The reports give different risk-ground indications. Verify the "
+        "parcel and date before treating them as contradictory.",
+        "De verslagen vermelden verschillende aanwijzingen voor "
+        "risicogrond. Controleer perceel en datum voor u ze als "
+        "tegenstrijdig leest.",
+    ),
+    "authenticity": (
+        "Only readable certificate evidence is listed. Authenticity and "
+        "validity still need checking.",
+        "Alleen leesbare attestgegevens staan hier. Controleer de echtheid en geldigheid.",
+    ),
+    "method": (
+        "The structured facts do not describe the inspection method. Check the original passage.",
+        "De gestructureerde gegevens vermelden de onderzoeksmethode niet. "
+        "Controleer de originele passage.",
+    ),
+    "order": (
+        "First and second refer to upload order within this document type.",
+        "Eerste en tweede volgen de uploadvolgorde binnen dit documenttype.",
+    ),
+    "order_unknown": (
+        "I cannot reliably identify the requested files in upload order.",
+        "Ik kan de gevraagde bestanden niet betrouwbaar op uploadvolgorde herkennen.",
+    ),
+    "compare_missing": (
+        "A comparison needs readable evidence from both files.",
+        "Voor een vergelijking zijn leesbare gegevens uit beide bestanden nodig.",
+    ),
     "absent": (
         "No accessible document of this type is identified.",
         "Geen toegankelijk document van dit type herkend.",
@@ -338,7 +373,101 @@ def render(view: Snapshot, selection: Selection, plan: Plan, *, simulated: bool)
         topic, code = gap.split(".")
         prefix = NAMES[topic][nl] + ": " if topic in NAMES else ""
         gaps.append(prefix + GAPS[code][nl])
-    if brief.intent == "missing" and gaps:
+    clarification = None
+    for claim in claims:
+        if claim.source.document_id in selection.ordinals:
+            number = selection.ordinals[claim.source.document_id]
+            claim.text = (
+                (
+                    ("First file", "Eerste bestand")
+                    if number == 1
+                    else ("Second file", "Tweede bestand")
+                )[nl]
+                + " · "
+                + claim.text
+            )
+    if brief.intent == "clarify":
+        summary = (
+            "I need a little more context to check the right source.",
+            "Ik heb wat meer context nodig om de juiste bron te controleren.",
+        )[nl]
+        clarification = (
+            "Which report do you mean, for example the electrical inspection or the EPC?",
+            "Welk verslag bedoelt u, bijvoorbeeld de elektrische keuring of het EPC?",
+        )[nl]
+    elif brief.intent == "certificates":
+        summary = (
+            (
+                "These files contain readable certificate details.",
+                "Deze bestanden bevatten leesbare attestgegevens.",
+            )[nl]
+            if claims
+            else (
+                "I could not identify a certificate from the available evidence.",
+                "Ik kon geen attest herkennen aan de hand van de beschikbare gegevens.",
+            )[nl]
+        )
+        for claim, ref in zip(claims, plan.references, strict=True):
+            claim.text = NAMES[by_ref[ref].field.split(".")[0]][nl] + " · " + claim.text
+    elif brief.intent == "method":
+        summary = (
+            "I cannot establish the method from the structured result alone. "
+            "Look for the method and its limits in the report.",
+            "De gestructureerde uitkomst alleen zegt niets over de methode. "
+            "Bekijk de methode en de beperkingen in het verslag.",
+        )[nl]
+    elif brief.intent == "conflict" and "soil.different_results" in brief.gaps:
+        summary = GAPS["different_results"][nl]
+    elif brief.intent == "conflict" and any(gap.endswith(".conflict") for gap in brief.gaps):
+        summary = (
+            "The dossier flags a discrepancy. Compare the dates, scope and "
+            "property details before relying on either version.",
+            "Het dossier signaleert een verschil. Vergelijk datums, bereik en "
+            "pandgegevens voor u op een van beide versies vertrouwt.",
+        )[nl]
+    elif brief.intent == "compare" and claims:
+        summary = (
+            "Compare the statements below within each report’s scope. A "
+            "difference alone does not establish a contradiction.",
+            "Vergelijk de vermeldingen binnen het bereik van elk verslag. Een "
+            "verschil alleen bewijst geen tegenspraak.",
+        )[nl]
+    elif brief.intent == "priority" and claims:
+        focus = by_ref[plan.references[0]]
+        reason = (
+            (
+                "Check this first because the report records an adverse result.",
+                "Controleer dit eerst omdat het verslag een ongunstige uitkomst vermeldt.",
+            )[nl]
+            if (focus.field, focus.value)
+            in {
+                ("electrical.conforming", "False"),
+                ("asbestos.asbestos_safe", "False"),
+                ("soil.risk_ground", "True"),
+            }
+            else (
+                "Start by checking the scope of this evidence. I cannot rank the "
+                "risks from these facts alone.",
+                "Controleer eerst het bereik van deze gegevens. Hiermee kan ik de "
+                "risico’s niet rangschikken.",
+            )[nl]
+        )
+        summary = NAMES[focus.field.split(".")[0]][nl] + " · " + reason
+    elif brief.intent == "simple" and claims:
+        summary = ("In short — ", "Kort gezegd — ")[nl] + " ".join(c.text for c in claims[:2])
+        if len(claims) > 2:
+            summary += (
+                " Check the remaining details below.",
+                " Bekijk ook de overige gegevens hieronder.",
+            )[nl]
+    elif brief.intent == "syndic":
+        summary = (
+            "Ask which decisions affect your lot, what was approved and which "
+            "contributions remain open.",
+            "Vraag welke beslissingen uw kavel raken, wat is goedgekeurd en "
+            "welke bijdragen nog openstaan.",
+        )[nl]
+    elif brief.intent == "missing" and gaps:
         summary = (
             "These items still need checking. Conditional checks depend on your situation.",
             "Deze punten vragen nog controle. Voorwaardelijke controles hangen af van uw situatie.",
@@ -396,10 +525,10 @@ def render(view: Snapshot, selection: Selection, plan: Plan, *, simulated: bool)
         )
     questions = []
     for question in view.data.questions:
-        if brief.intent in {"legal", "unsupported", "requirement"}:
+        if brief.intent in {"legal", "unsupported", "requirement", "clarify", "certificates"}:
             break
         if (
-            brief.intent in {"agent", "seller", "notary"}
+            brief.intent in {"agent", "seller", "notary", "syndic"}
             and question.target_role.lower() != brief.intent
         ):
             continue
@@ -423,7 +552,7 @@ def render(view: Snapshot, selection: Selection, plan: Plan, *, simulated: bool)
             else question.question_text
         )
     steps = list(dict.fromkeys([brief.actions[0], plan.next_step]))
-    if brief.intent in {"conflict", "requirement", "offer", "missing"}:
+    if brief.intent in {"conflict", "requirement", "offer", "missing", "compare", "priority"}:
         steps.extend(step for step in brief.actions if step not in steps and step != "review")
         steps = steps[:4]
     if "verify" in brief.actions and "verify" not in steps:
@@ -432,7 +561,8 @@ def render(view: Snapshot, selection: Selection, plan: Plan, *, simulated: bool)
         summary=summary,
         claims=claims,
         uncertainties=gaps,
-        actions=[ACTIONS[step][nl] for step in steps],
+        actions=[ACTIONS[step][nl] for step in steps] if not clarification else [],
+        clarification=clarification,
         buyer_questions=questions[:3],
         follow_up=PROMPTS["notary"][nl] if claims and brief.intent != "notary" else None,
         simulated=simulated,

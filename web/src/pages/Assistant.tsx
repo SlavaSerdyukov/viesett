@@ -4,7 +4,12 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { ArrowUpRight, FileText, Plus, Trash2 } from "lucide-react";
 import { api, ApiError } from "../api";
 import { Modal } from "../components";
-import type { Conversation, Turn, AssistantSource } from "../contracts";
+import type {
+  Conversation,
+  Turn,
+  AssistantSource,
+  ContextReview,
+} from "../contracts";
 import { humanSourceUrl } from "../sources";
 
 type Language = Conversation["language"];
@@ -73,7 +78,42 @@ function Reply({ turn, wid, t }: { turn: Turn; wid: string; t: Translate }) {
           {t("Simulated answer", "Gesimuleerd antwoord")}
         </div>
       )}
+      {answer.origin === "local" && (
+        <div className="eyebrow">{t("Local answer", "Lokaal antwoord")}</div>
+      )}
+      {answer.origin === "structured" && (
+        <div className="eyebrow">
+          {t(
+            "AI-assisted selection · verified wording",
+            "Selectie met AI · vaste formulering",
+          )}
+        </div>
+      )}
       <p>{answer.summary}</p>
+      {!!answer.interpretations?.length && (
+        <section className="assistant-interpretations">
+          <strong>
+            {answer.simulated
+              ? t("Simulated interpretation", "Gesimuleerde interpretatie")
+              : t(
+                  "AI interpretation · check the source",
+                  "AI-interpretatie · controleer de bron",
+                )}
+          </strong>
+          {answer.interpretations.map((block, index) => (
+            <div className="assistant-claim" key={index}>
+              <p>{block.text}</p>
+              {block.quote && <blockquote>{block.quote}</blockquote>}
+              <Source source={block.source} wid={wid} t={t} />
+            </div>
+          ))}
+        </section>
+      )}
+      {answer.clarification && (
+        <p>
+          <strong>{answer.clarification}</strong>
+        </p>
+      )}
       {answer.claims.map((claim, index) => (
         <div className="assistant-claim" key={index}>
           <span className="assistant-authority">
@@ -100,7 +140,11 @@ function Reply({ turn, wid, t }: { turn: Turn; wid: string; t: Translate }) {
           </ul>
         </div>
       )}
-      <strong>{t("Suggested next steps", "Aanbevolen vervolgstappen")}</strong>
+      {!!answer.actions.length && (
+        <strong>
+          {t("Suggested next steps", "Aanbevolen vervolgstappen")}
+        </strong>
+      )}
       <ul>
         {answer.actions.map((item) => (
           <li key={item}>{item}</li>
@@ -168,6 +212,14 @@ export function Assistant({
   const [error, setError] = useState<unknown>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [confirm, setConfirm] = useState(false);
+  const [review, setReview] = useState<{
+    data: ContextReview;
+    revision: string;
+    id: string;
+    question: string;
+    updated: string;
+  } | null>(null);
+  const [localOnly, setLocalOnly] = useState(false);
   const input = useRef<HTMLTextAreaElement>(null);
   const latest = useRef<HTMLDivElement>(null);
   const focusNext = useRef(false);
@@ -191,6 +243,18 @@ export function Assistant({
     gcTime: 0,
   });
   const chat = thread.data;
+  const pending =
+    review &&
+    home?.mode === "contextual" &&
+    review.id === current &&
+    review.revision === revision &&
+    review.question === draft.trim() &&
+    review.updated === chat?.updated_at &&
+    review.data.notice === home.notice &&
+    review.data.processor === home.processor &&
+    review.data.region === home.region
+      ? review.data
+      : null;
   const lang = chat?.language ?? language;
   const t: Translate = (en, nl) => (lang === "nl" ? nl : en);
   const active = !!home && home.mode !== "disabled";
@@ -223,27 +287,55 @@ export function Assistant({
     select(id);
     setLanguage(next);
     setDraft("");
+    setReview(null);
+    setLocalOnly(false);
     setError(null);
   }
   function fill(text: string) {
     setDraft(text);
     input.current?.focus();
   }
-  async function submit() {
+  async function submit(action: "ask" | "preview" | "confirm" = "ask") {
     if (!home || blocked || !draft.trim() || needsNotice) return;
+    if (action === "confirm" && !pending) return;
+    setReview(null);
+    setLocalOnly(false);
     setBusy(true);
     setError(null);
     try {
       let id = current;
+      let updated = chat?.updated_at;
       if (!id) {
         const created = await api.startConversation(wid, language);
         if (!input.current) return;
         id = created.id;
+        updated = created.updated_at;
         client.setQueryData([...prefix, revision, "thread", id], created);
         select(id);
         void navigate(".", { replace: true, state: { conversation: id } });
       }
-      const answer = await api.ask(wid, id, draft.trim(), home.notice);
+      if (action === "preview" && updated) {
+        const data = await api.reviewQuestion(wid, id, draft.trim());
+        setReview({ data, revision, id, question: draft.trim(), updated });
+        return;
+      }
+      if (action === "confirm" && pending)
+        await api.acknowledge(pending.notice);
+      const answer =
+        action === "confirm" && pending
+          ? await api.ask(
+              wid,
+              id,
+              draft.trim(),
+              pending.notice,
+              pending.confirmation,
+            )
+          : await api.ask(
+              wid,
+              id,
+              draft.trim(),
+              home.mode === "openai" ? home.notice : null,
+            );
       if (!input.current) return;
       focusNext.current = true;
       await client.cancelQueries({
@@ -255,7 +347,13 @@ export function Assistant({
         queryKey: [...prefix, revision, "home"],
       });
     } catch (reason) {
-      setError(reason);
+      if (
+        action === "preview" &&
+        reason instanceof ApiError &&
+        reason.status === 422
+      )
+        setLocalOnly(true);
+      else setError(reason);
     } finally {
       setBusy(false);
     }
@@ -320,6 +418,89 @@ export function Assistant({
             "Lokale simulatie · Geen externe AI",
           )}
         </p>
+      )}
+      {home.mode === "deterministic" && (
+        <p className="assistant-mode">
+          {t(
+            "Local answers · No external AI",
+            "Lokale antwoorden · Geen externe AI",
+          )}
+        </p>
+      )}
+      {home.mode === "contextual" && (
+        <p className="assistant-mode">
+          {t(
+            "Ask locally, or review the selected information before sending one question to an external AI service.",
+            "Stel lokaal een vraag of bekijk eerst de selectie voor u één vraag naar een externe AI-dienst stuurt.",
+          )}
+        </p>
+      )}
+      {pending && (
+        <Modal
+          title={t("Review before sending", "Controleer voor verzending")}
+          close={() => setReview(null)}
+        >
+          <div className="assistant-review">
+            <p>
+              <strong>
+                {pending.processor} · {pending.region}
+              </strong>
+            </p>
+            <p>
+              {t(
+                "This service may retain data. Check for personal details, including anyone else’s. Filtering can miss them. No PDF or full conversation will be sent.",
+                "Deze dienst kan gegevens bewaren. Controleer op persoonsgegevens, ook van anderen. Het filter kan ze missen. We sturen geen pdf of volledig gesprek.",
+              )}
+            </p>
+            <strong>{t("Prepared question", "Voorbereide vraag")}</strong>
+            <blockquote>{pending.question}</blockquote>
+            {[
+              [t("Recent topics", "Recente onderwerpen"), pending.focus],
+              [
+                t("Selected facts", "Geselecteerde gegevens"),
+                pending.observations,
+              ],
+              [t("Limitations", "Beperkingen"), pending.limitations],
+              [t("Exact passages", "Letterlijke passages"), pending.excerpts],
+            ].map(
+              ([label, rows]) =>
+                Array.isArray(rows) &&
+                rows.length > 0 && (
+                  <div key={String(label)}>
+                    <strong>{label}</strong>
+                    <ul>
+                      {rows.map((entry, i) => (
+                        <li key={i}>{entry}</li>
+                      ))}
+                    </ul>
+                  </div>
+                ),
+            )}
+            <p>
+              {t(
+                "By sending, you acknowledge this notice for the selected information. Check any interpretation against the original.",
+                "Bij verzending bevestigt u deze melding voor de geselecteerde informatie. Controleer elke interpretatie aan de hand van het origineel.",
+              )}
+            </p>
+            <div className="assistant-bar">
+              <button
+                type="button"
+                className="button secondary"
+                onClick={() => setReview(null)}
+              >
+                {t("Keep local", "Lokaal houden")}
+              </button>
+              <button
+                type="button"
+                className="button"
+                disabled={blocked}
+                onClick={() => void submit("confirm")}
+              >
+                {t("Confirm and send once", "Bevestigen en eenmalig sturen")}
+              </button>
+            </div>
+          </div>
+        </Modal>
       )}
       {!active && (
         <p role="status">
@@ -499,7 +680,11 @@ export function Assistant({
               value={draft}
               required
               maxLength={home.question_limit}
-              onChange={(event) => setDraft(event.target.value)}
+              onChange={(event) => {
+                setReview(null);
+                setLocalOnly(false);
+                setDraft(event.target.value);
+              }}
               disabled={busy}
               aria-describedby="assistant-privacy"
             />
@@ -519,9 +704,32 @@ export function Assistant({
                 className="button"
                 disabled={blocked || needsNotice || !draft.trim()}
               >
-                {t("Ask", "Stel vraag")}
+                {home.mode === "contextual"
+                  ? t("Ask locally", "Lokaal vragen")
+                  : t("Ask", "Stel vraag")}
               </button>
             </div>
+            {home.mode === "contextual" && (
+              <button
+                type="button"
+                className="button secondary"
+                disabled={blocked || !draft.trim()}
+                onClick={() => void submit("preview")}
+              >
+                {t(
+                  "Review for AI explanation",
+                  "Bekijk selectie voor AI-uitleg",
+                )}
+              </button>
+            )}
+            {localOnly && (
+              <p role="status">
+                {t(
+                  "This question or its sources cannot be shared safely. Ask locally or rephrase without personal details.",
+                  "Deze vraag of de bronnen kunnen niet veilig worden gedeeld. Stel de vraag lokaal of laat persoonsgegevens weg.",
+                )}
+              </p>
+            )}
           </form>
         </>
       )}
@@ -539,7 +747,9 @@ export function Assistant({
               disabled={blocked}
               onClick={() => void submit()}
             >
-              {t("Try again", "Opnieuw proberen")}
+              {home.mode === "contextual"
+                ? t("Ask locally", "Lokaal vragen")
+                : t("Try again", "Opnieuw proberen")}
             </button>
           )}
         </p>

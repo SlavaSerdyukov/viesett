@@ -56,14 +56,14 @@ async def db(settings: Settings) -> AsyncIterator[AsyncSession]:
             text(
                 "DELETE FROM policy_versions WHERE version NOT IN "
                 "('2026-11-11', '2026-11-11-m2', '2026-11-12-m3', '2026-11-12-m4', "
-                "'2026-12-20-m9')"
+                "'2026-12-20-m9', '2026-12-23-m91b')"
             )
         )
         await connection.execute(text("UPDATE policy_versions SET current = false"))
         await connection.execute(
             text(
                 "UPDATE policy_versions SET current = true WHERE "
-                "(policy_type = 'PRIVACY_NOTICE' AND version = '2026-12-20-m9') OR "
+                "(policy_type = 'PRIVACY_NOTICE' AND version = '2026-12-23-m91b') OR "
                 "(policy_type != 'PRIVACY_NOTICE' AND version = '2026-11-11')"
             )
         )

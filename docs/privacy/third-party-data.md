@@ -21,3 +21,7 @@ M4 does not create owner attendance arrays or named litigation/debt profiles. Se
 ## M5 scoped addition — 2026-11-12
 
 Anonymous preview cannot retrieve private documents, co-ownership material, evidence or findings. Only requested official property fields are projected; address/official-ID transmission still needs the existing role and transparency review. Private dossier pages preserve owner-only access and evidence authority; no named parties are added merely to support the interface. Clicking a source PDF uses authorized local viewing, and preparing for a notary opens a print view without contacting the notary. Copy/print/download is user-directed and should not be described as an automated rights-disclosure mechanism. Existing Article 14, correction, restriction, redaction and launch questions remain open.
+
+## Contextual review · M9.1B
+
+The buyer may lack authority to disclose information about occupants, sellers, co-owners or contractors. Names can coincide with ordinary words. Keep ambiguous requests local. The section path excludes co-ownership artifacts and permits only bounded method statements from eligible reports. Review notice duties, objections, restrictions, corrections, provider-side deletion and backup procedures separately. A buyer's choice cannot substitute for third-party safeguards.

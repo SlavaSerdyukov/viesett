@@ -1,7 +1,10 @@
 import asyncio
+import hmac
+import secrets
+import time
 from dataclasses import dataclass
 from datetime import timedelta
-from uuid import UUID
+from uuid import UUID, uuid4
 
 import httpx
 from fastapi import HTTPException
@@ -9,14 +12,41 @@ from sqlalchemy import Select, delete, func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from viesett.ai.boundary import validate_processor
-from viesett.assistant.answers import render
-from viesett.assistant.context import SENSITIVE, select_context, snapshot
-from viesett.assistant.contracts import Ask, Conversation, ConversationInfo, Mode, Turn
-from viesett.assistant.provider import OpenAI, Plan, Provider, ProviderFailure, Simulated
+from viesett.assistant.answers import GAPS, NAMES, render, wording
+from viesett.assistant.context import SENSITIVE, Selection, Snapshot, select_context, snapshot
+from viesett.assistant.contracts import (
+    Ask,
+    ContextReview,
+    Conversation,
+    ConversationInfo,
+    Mode,
+    Turn,
+)
+from viesett.assistant.grounding import DATES, MONEY
+from viesett.assistant.narrative import (
+    ContextProvider,
+    ContextualOpenAI,
+    Narrative,
+    instructions,
+    interpret,
+)
+from viesett.assistant.preparation import Prepared, prepare, prepare_question, sections
+from viesett.assistant.provider import (
+    OpenAI,
+    Plan,
+    Provider,
+    ProviderFailure,
+    Result,
+    Simulated,
+    local_plan,
+)
 from viesett.core.config import Settings
 from viesett.db.assistant_models import AssistantUsage, BuyerConversation
 from viesett.db.models import PolicyVersion, Processor, UserPolicyAcknowledgement, utcnow
 from viesett.services.ownership import owned_workspace
+from viesett.storage.private import PrivateObjectStorage
+
+REVIEW_KEY = secrets.token_bytes(32)
 
 
 @dataclass(frozen=True)
@@ -25,13 +55,21 @@ class Access:
     notice: str | None = None
     processor: str | None = None
     region: str | None = None
+    review: tuple[str, ...] = ()
 
 
 async def access(db: AsyncSession, config: Settings, demo: bool) -> Access:
     if config.assistant_provider == "simulated" and config.environment != "production":
         return Access("simulated")
+    contextual = config.assistant_provider == "contextual"
+    fallback = (
+        Access("deterministic")
+        if contextual or config.assistant_provider == "deterministic"
+        else Access()
+    )
     if (
-        config.assistant_provider != "openai"
+        config.assistant_provider not in {"openai", "contextual"}
+        or (contextual and not config.assistant_context_reviewed)
         or not config.assistant_model.strip()
         or not config.assistant_api_key
         or not config.assistant_api_key.get_secret_value().strip()
@@ -40,7 +78,7 @@ async def access(db: AsyncSession, config: Settings, demo: bool) -> Access:
         or config.demo_mode
         or config.assistant_processor not in {"OpenAI Ireland Limited", "OpenAI OpCo, LLC"}
     ):
-        return Access()
+        return fallback
     processor = await db.scalar(
         select(Processor)
         .where(Processor.name == config.assistant_processor)
@@ -50,22 +88,39 @@ async def access(db: AsyncSession, config: Settings, demo: bool) -> Access:
         select(PolicyVersion).where(
             PolicyVersion.policy_type == "PRIVACY_NOTICE",
             PolicyVersion.current.is_(True),
-            PolicyVersion.version == "2026-12-20-m9",
+            PolicyVersion.version == "2026-12-23-m91b",
         )
     )
+    categories = {"question_topics", "structured_observations"}
+    if contextual:
+        categories.update({"minimized_question", "conversation_focus"})
+        if config.assistant_sections_reviewed:
+            categories.add("selected_passages")
     if (
         not processor
         or not notice
-        or processor.purpose != "buyer_assistant"
+        or processor.purpose != ("buyer_assistant_context" if contextual else "buyer_assistant")
         or not processor.region.strip()
-        or not {"question_topics", "structured_observations"} <= set(processor.data_categories)
+        or not categories <= set(processor.data_categories)
     ):
-        return Access()
+        return fallback
     try:
         validate_processor(processor, production=True)
     except ValueError:
-        return Access()
-    return Access("openai", str(notice.id), processor.name, processor.region)
+        return fallback
+    return Access(
+        "contextual" if contextual else "openai",
+        str(notice.id),
+        processor.name,
+        processor.region,
+        (
+            str(processor.id),
+            processor.international_transfer_mechanism or "",
+            config.assistant_model,
+            str(config.assistant_sections_reviewed),
+            *sorted(processor.data_categories),
+        ),
+    )
 
 
 def info(row: BuyerConversation) -> ConversationInfo:
@@ -128,7 +183,11 @@ async def purge_assistant(db: AsyncSession, config: Settings) -> None:
     await db.commit()
 
 
-async def reserve(db: AsyncSession, user: UUID, config: Settings, size: int) -> UUID:
+async def reserve(
+    db: AsyncSession, user: UUID, config: Settings, size: int, nonce: UUID | None = None
+) -> UUID:
+    if nonce and (await db.get(AssistantUsage, nonce)) is not None:
+        raise HTTPException(409, "Review already used")
     now = utcnow()
     requests, used, running = (
         await db.execute(
@@ -149,6 +208,7 @@ async def reserve(db: AsyncSession, user: UUID, config: Settings, size: int) -> 
     ):
         raise HTTPException(429, "Assistant limit reached")
     row = AssistantUsage(
+        id=nonce or uuid4(),
         user_id=user,
         reserved=budget,
         busy_until=now + timedelta(seconds=config.assistant_timeout_seconds + 5),
@@ -158,15 +218,18 @@ async def reserve(db: AsyncSession, user: UUID, config: Settings, size: int) -> 
     return row.id
 
 
-async def ask(
-    db: AsyncSession,
-    user: UUID,
-    wid: UUID,
-    cid: UUID,
-    data: Ask,
-    config: Settings,
-    provider: Provider | None = None,
-) -> Conversation:
+@dataclass(frozen=True)
+class RequestState:
+    view: Snapshot
+    row: BuyerConversation
+    selection: Selection
+    gate: Access
+    question: str
+
+
+async def state(
+    db: AsyncSession, user: UUID, wid: UUID, cid: UUID, data: Ask, config: Settings
+) -> RequestState:
     question = data.question.strip()
     if (
         not question
@@ -179,50 +242,268 @@ async def ask(
     await db.commit()
     view = await snapshot(db, user, wid)
     row = await find(db, config, wid, cid)
-    previous = row.updated_at
-    count = len(row.turns)
     if len(row.turns) >= 40 or view.data.workspace.status != "ACTIVE":
         raise HTTPException(409, "Start a new conversation in an active dossier")
     gate = await access(db, config, view.data.is_demo)
     if gate.mode == "disabled":
         raise HTTPException(503, "Assistant disabled")
-    if gate.mode == "openai":
-        if data.notice != gate.notice or not await db.scalar(
+    recent = row.turns[-config.assistant_history_limit :] if config.assistant_history_limit else []
+    history = [
+        str(turn["topic"]) for turn in recent if turn["topic"] and turn["revision"] == view.revision
+    ]
+    return RequestState(
+        view,
+        row,
+        select_context(view, question, info(row).language, history, config),
+        gate,
+        question,
+    )
+
+
+async def acknowledged(db: AsyncSession, user: UUID, gate: Access, data: Ask) -> None:
+    if (
+        data.notice != gate.notice
+        or not gate.notice
+        or not await db.scalar(
             select(UserPolicyAcknowledgement.id).where(
                 UserPolicyAcknowledgement.user_id == user,
-                UserPolicyAcknowledgement.policy_version_id == UUID(str(gate.notice)),
+                UserPolicyAcknowledgement.policy_version_id == UUID(gate.notice),
             )
-        ):
-            raise HTTPException(409, "Review the current privacy notice")
-    history = [
-        str(turn["topic"])
-        for turn in row.turns
-        if turn["topic"] and turn["revision"] == view.revision
-    ]
-    selection = select_context(view, question, info(row).language, history, config)
+        )
+    ):
+        raise HTTPException(409, "Review the current privacy notice")
+
+
+async def reviewed(
+    db: AsyncSession,
+    user: UUID,
+    request: RequestState,
+    config: Settings,
+    storage: PrivateObjectStorage | None,
+    confirmation: str | None,
+) -> tuple[Prepared, UUID, str]:
+    if request.gate.mode != "contextual":
+        raise HTTPException(409, "Contextual processing unavailable")
+    now = int(time.time())
+    nonce = uuid4()
+    expires = now + 300
+    if confirmation is not None:
+        try:
+            identifier, stamp, _ = confirmation.split(".")
+            nonce = UUID(hex=identifier)
+            expires = int(stamp)
+            if not now < expires <= now + 300 or not confirmation.isascii():
+                raise ValueError()
+        except ValueError:
+            raise HTTPException(409, "Review expired") from None
+    prepared = None
+    if prepare_question(request.question):
+        hits = await sections(
+            db, user, request.row.workspace_id, request.selection, config, storage
+        )
+        prepared = prepare(request.view, request.selection, request.question, nonce, hits, config)
+    if not prepared:
+        raise HTTPException(422 if confirmation is None else 409, "Use a local answer")
+    # Bind the exact normalized payload and the private source mapping to one locked snapshot.
+    row = request.row
+    signed = repr(
+        (
+            nonce,
+            expires,
+            user,
+            row.workspace_id,
+            row.id,
+            row.updated_at,
+            len(row.turns),
+            request.view.revision,
+            request.gate,
+            request.question,
+            prepared.payload.model_dump_json(),
+            prepared.sources,
+            prepared.spans,
+        )
+    ).encode()
+    ticket = f"{nonce.hex}.{expires}." + hmac.digest(REVIEW_KEY, signed, "sha256").hex()
+    if confirmation is not None and not hmac.compare_digest(confirmation, ticket):
+        raise HTTPException(409, "Review changed")
+    return prepared, nonce, ticket
+
+
+PRESENCE_LABELS = {
+    **MONEY,
+    **DATES,
+    "co.share": ("Ownership share", "Eigendomsaandeel"),
+    "co.category": ("Type of work", "Soort werken"),
+    "co.decision_status": ("Meeting decision", "Beslissing van de vergadering"),
+    "co.arrears_none": ("Arrears statement", "Verklaring achterstallen"),
+    "co.approved_works_none": ("Approved works statement", "Verklaring goedgekeurde werken"),
+    "co.litigation_none": ("Litigation statement", "Verklaring geschillen"),
+    "co.litigation_status": ("Litigation status", "Status geschillen"),
+    "soil.gir_recorded": ("Soil register statement", "Verklaring bodemregister"),
+    "soil.conclusion_status": ("Conclusion", "Conclusie"),
+    "soil.investigation_status": ("Investigation status", "Onderzoeksstatus"),
+    "soil.restriction": ("Restrictions statement", "Verklaring beperkingen"),
+    "soil.inventory_information": ("Inventory information", "Inventarisgegevens"),
+    "soil.follow_up": ("Follow-up information", "Vervolginformatie"),
+    "soil.scope": ("Scope", "Bereik"),
+    "soil.parcel.capakey": ("Parcel reference", "Perceelsverwijzing"),
+    "information.parcel.capakey": ("Parcel reference", "Perceelsverwijzing"),
+    "information.report_type": ("Report type", "Verslagtype"),
+}
+QUALIFICATIONS = {
+    "OFFICIAL": ("Official", "Officieel"),
+    "DOCUMENTED": ("Documented", "Gedocumenteerd"),
+    "INFERRED": ("Inferred", "Afgeleid"),
+    "MATCHED": ("Property matched", "Pand gekoppeld"),
+    "MISMATCH": ("Different property details", "Afwijkende pandgegevens"),
+    "REGISTER": ("Register", "Register"),
+    "RULE_CHECK": ("Dossier check", "Dossiercontrole"),
+}
+
+
+async def preview(
+    db: AsyncSession,
+    user: UUID,
+    wid: UUID,
+    cid: UUID,
+    data: Ask,
+    config: Settings,
+    storage: PrivateObjectStorage,
+) -> ContextReview:
+    request = await state(db, user, wid, cid, data, config)
+    prepared, _, ticket = await reviewed(db, user, request, config, storage, None)
+    payload = prepared.payload
+    nl = payload.language == "nl"
+    facts = []
+    for fact in payload.observations:
+        label = NAMES[fact.field.split(".")[0]][nl]
+        value = (
+            (
+                PRESENCE_LABELS.get(fact.field, ("Field", "Veld"))[nl]
+                + (" · enkel aanwezigheid" if nl else " · presence only")
+            )
+            if fact.value == "PRESENT"
+            else wording(fact, nl)
+        )
+        facts.append(
+            " · ".join(
+                filter(
+                    None,
+                    [
+                        payload.documents.get(fact.ref, "").replace(
+                            "File", "Bestand" if nl else "File"
+                        ),
+                        label,
+                        value,
+                        QUALIFICATIONS.get(fact.authority.value, ("Unverified", "Onbevestigd"))[nl],
+                        QUALIFICATIONS.get(
+                            fact.relationship, ("Match unconfirmed", "Koppeling onbevestigd")
+                        )[nl],
+                    ],
+                )
+            )
+        )
+    return ContextReview(
+        question=payload.question,
+        focus=[
+            NAMES[t][nl]
+            for group in payload.previous_topics
+            for t in group.split("+")
+            if t in NAMES
+        ],
+        observations=facts,
+        limitations=[
+            (NAMES[g.split(".")[0]][nl] + " · " if g.split(".")[0] in NAMES else "")
+            + GAPS[g.split(".")[1]][nl]
+            for g in payload.gaps
+        ],
+        excerpts=[
+            p.document.replace("File", "Bestand" if nl else "File") + " · " + p.text
+            for p in payload.passages
+        ],
+        processor=str(request.gate.processor),
+        region=str(request.gate.region),
+        notice=str(request.gate.notice),
+        confirmation=ticket,
+    )
+
+
+async def ask(
+    db: AsyncSession,
+    user: UUID,
+    wid: UUID,
+    cid: UUID,
+    data: Ask,
+    config: Settings,
+    provider: Provider | None = None,
+    contextual_provider: ContextProvider | None = None,
+    storage: PrivateObjectStorage | None = None,
+) -> Conversation:
+    request = await state(db, user, wid, cid, data, config)
+    view, row, selection, gate = request.view, request.row, request.selection, request.gate
+    previous, count = row.updated_at, len(row.turns)
     brief = selection.brief
+    prepared = None
+    nonce = None
+    if data.confirmation is not None:
+        prepared, nonce, _ = await reviewed(db, user, request, config, storage, data.confirmation)
+    if prepared or gate.mode == "openai":
+        await acknowledged(db, user, gate, data)
     simulated = gate.mode == "simulated"
-    if brief.intent in {"unsupported", "legal"}:
-        plan = Plan(references=[], next_step="notary", emphasis="missing")
-    else:
-        adapter = provider or (Simulated() if simulated else OpenAI(config))
-        usage = await reserve(db, user, config, len(brief.model_dump_json().encode()))
+    local = gate.mode in {"deterministic", "contextual"}
+    plan = local_plan(brief)
+    answer = render(view, selection, plan, simulated=simulated)
+    answer.origin = "simulation" if simulated else "local"
+    if brief.intent not in {"unsupported", "legal", "clarify"}:
+        size = len(brief.model_dump_json().encode())
+        if prepared:
+            size = (
+                len(prepared.payload.model_dump_json().encode())
+                + len(instructions(prepared.payload).encode())
+                + len(str(Narrative.model_json_schema()).encode())
+            )
+        usage = await reserve(db, user, config, size, nonce)
         tokens = None
         try:
             async with asyncio.timeout(
                 min(config.assistant_timeout_seconds, config.request_timeout_seconds * 0.75)
             ):
-                result = await adapter.generate(brief.model_copy(deep=True))
+                if prepared:
+                    adapter = contextual_provider or ContextualOpenAI(config)
+                    result = await adapter.explain(prepared.payload.model_copy(deep=True))
+                elif local:
+                    result = Result(plan.model_dump_json().encode(), 0)
+                else:
+                    planner = provider or (Simulated() if simulated else OpenAI(config))
+                    result = await planner.generate(brief.model_copy(deep=True))
             tokens = result.tokens
             if len(result.content) > config.assistant_output_bytes:
                 raise ProviderFailure()
-            plan = Plan.model_validate_json(result.content, strict=True)
-        except (TimeoutError, httpx.TimeoutException):
-            raise HTTPException(504, "Assistant timeout") from None
-        except ProviderFailure as error:
-            raise HTTPException(error.status, "Assistant unavailable") from None
-        except Exception:
-            raise HTTPException(502, "Assistant unavailable") from None
+            if prepared:
+                candidate = interpret(
+                    answer, prepared, result, mock=contextual_provider is not None
+                )
+                if len(candidate.model_dump_json().encode()) > config.assistant_output_bytes:
+                    raise ProviderFailure()
+                answer = candidate
+            elif not local:
+                plan = Plan.model_validate_json(result.content, strict=True)
+                answer = render(view, selection, plan, simulated=simulated)
+                answer.origin = "simulation" if simulated else "structured"
+        except Exception as error:
+            if not prepared:
+                if isinstance(error, (TimeoutError, httpx.TimeoutException)):
+                    raise HTTPException(504, "Assistant timeout") from None
+                status = error.status if isinstance(error, ProviderFailure) else 502
+                raise HTTPException(status, "Assistant unavailable") from None
+            answer.uncertainties.append(
+                (
+                    "The external explanation could not be verified. Only the local "
+                    "answer is shown.",
+                    "De externe uitleg kon niet worden gecontroleerd. U ziet alleen "
+                    "het lokale antwoord.",
+                )[brief.language == "nl"]
+            )
         finally:
             await db.execute(
                 update(AssistantUsage)
@@ -240,21 +521,22 @@ async def ask(
             or gate != await access(db, config, current.data.is_demo)
         ):
             raise HTTPException(409, "Dossier or conversation changed")
-    try:
-        answer = render(view, selection, plan, simulated=simulated)
-    except ProviderFailure:
-        raise HTTPException(502, "Unsupported answer") from None
+        if prepared or gate.mode == "openai":
+            await acknowledged(db, user, gate, data)
     if len(answer.model_dump_json().encode()) > config.assistant_output_bytes:
         raise HTTPException(422, "Narrow the question")
     row.updated_at = utcnow()
+    focus = brief.topics
+    if not focus and brief.intent == "priority" and brief.observations:
+        focus = [brief.observations[0].field.split(".")[0]]
     row.turns = [
         *row.turns,
         {
-            "question": question,
+            "question": request.question,
             "answer": answer.model_dump(mode="json"),
             "created_at": row.updated_at.isoformat(),
             "revision": view.revision,
-            "topic": "+".join(brief.topics),
+            "topic": "+".join(focus),
         },
     ]
     response = conversation(row, view.revision)
