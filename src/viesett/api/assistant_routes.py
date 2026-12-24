@@ -107,6 +107,7 @@ async def send(
         getattr(request.app.state, "assistant_provider", None),
         getattr(request.app.state, "contextual_provider", None),
         runtime(request).storage,
+        getattr(request.app.state, "local_planner", None),
     )
 
 

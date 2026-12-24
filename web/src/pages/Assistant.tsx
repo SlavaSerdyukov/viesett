@@ -81,6 +81,22 @@ function Reply({ turn, wid, t }: { turn: Turn; wid: string; t: Translate }) {
       {answer.origin === "local" && (
         <div className="eyebrow">{t("Local answer", "Lokaal antwoord")}</div>
       )}
+      {answer.origin === "local_plan" && (
+        <div className="eyebrow">
+          {t(
+            "Local AI interpreted your question · Dossier facts",
+            "Lokale AI duidde uw vraag · Dossiergegevens",
+          )}
+        </div>
+      )}
+      {answer.origin === "local_fallback" && (
+        <p role="status">
+          {t(
+            "Local AI could not verify a selection. This answer uses dossier rules only.",
+            "Lokale AI kon geen selectie bevestigen. Dit antwoord gebruikt alleen dossierregels.",
+          )}
+        </p>
+      )}
       {answer.origin === "structured" && (
         <div className="eyebrow">
           {t(
@@ -90,6 +106,13 @@ function Reply({ turn, wid, t }: { turn: Turn; wid: string; t: Translate }) {
         </div>
       )}
       <p>{answer.summary}</p>
+      {answer.excerpts?.map((block, index) => (
+        <section className="assistant-claim" key={index}>
+          <strong>{block.text}</strong>
+          <blockquote>{block.quote}</blockquote>
+          <Source source={block.source} wid={wid} t={t} />
+        </section>
+      ))}
       {!!answer.interpretations?.length && (
         <section className="assistant-interpretations">
           <strong>
@@ -424,6 +447,14 @@ export function Assistant({
           {t(
             "Local answers · No external AI",
             "Lokale antwoorden · Geen externe AI",
+          )}
+        </p>
+      )}
+      {home.mode === "ollama" && (
+        <p className="assistant-mode">
+          {t(
+            "Experimental local AI can help interpret complex questions. Facts and quotes come from your dossier. Keep personal details out of questions.",
+            "Experimentele lokale AI kan complexe vragen helpen duiden. Feiten en citaten komen uit uw dossier. Vermijd persoonsgegevens in uw vragen.",
           )}
         </p>
       )}

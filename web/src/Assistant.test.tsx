@@ -53,6 +53,7 @@ const chat: Conversation = {
         origin: "simulation",
         clarification: null,
         interpretations: [],
+        excerpts: [],
       },
     },
   ],
@@ -301,3 +302,52 @@ it("shows Dutch simulated interpretations, source links and clarification", asyn
   expect(screen.getAllByRole("link", { name: /pagina 3/ })).toHaveLength(2);
   expect(screen.getByText("Bekijk selectie voor AI-uitleg")).toBeVisible();
 });
+
+it.each([
+  ["local_plan", "Local AI interpreted your question"],
+  ["local_fallback", "This answer uses dossier rules only"],
+  ["local", "Local answer"],
+  ["local_plan_mock", "Simulated answer"],
+] as const)(
+  "identifies %s and shows a source excerpt without an AI paraphrase",
+  async (origin, label) => {
+    const answer = chat.turns[0].answer;
+    const conversation = {
+      ...chat,
+      turns: [
+        {
+          ...chat.turns[0],
+          answer: {
+            ...answer,
+            origin,
+            simulated: origin === "local_plan_mock",
+            excerpts: [
+              {
+                text: "Inspection method as printed",
+                quote: "No sampling.",
+                source: answer.claims[0].source,
+                start: 2,
+                end: 14,
+              },
+            ],
+          },
+        },
+      ],
+    };
+    vi.mocked(api.assistant).mockResolvedValue({
+      ...home,
+      mode: "ollama",
+      conversations: [conversation],
+    });
+    vi.mocked(api.conversation).mockResolvedValue(conversation);
+    mount();
+    expect(await screen.findByText(/Experimental local AI/)).toBeVisible();
+    expect(await screen.findByText(new RegExp(label))).toBeVisible();
+    expect(screen.getByText("No sampling.")).toBeVisible();
+    expect(screen.getAllByRole("link", { name: /page 3/ })).toHaveLength(2);
+    expect(
+      screen.queryByText("Review for AI explanation"),
+    ).not.toBeInTheDocument();
+    expect(screen.queryByText(/AI interpretation/)).not.toBeInTheDocument();
+  },
+);

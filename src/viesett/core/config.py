@@ -6,6 +6,7 @@ from pydantic import AliasChoices, Field, SecretStr, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 PROJECT_ROOT = Path(__file__).resolve().parents[3]
+LocalModel = Literal["llama3.1:8b-instruct-q4_K_M", "qwen3:8b-q4_K_M"]
 
 
 class Settings(BaseSettings):
@@ -15,8 +16,10 @@ class Settings(BaseSettings):
 
     environment: Literal["development", "test", "production"] = "development"
     assistant_provider: Literal[
-        "disabled", "deterministic", "simulated", "openai", "contextual"
+        "disabled", "deterministic", "simulated", "openai", "contextual", "ollama"
     ] = "disabled"
+    assistant_local_reviewed: bool = False
+    assistant_local_model: LocalModel = "llama3.1:8b-instruct-q4_K_M"
     assistant_context_reviewed: bool = False
     assistant_sections_reviewed: bool = False
     assistant_model: str = Field(default="", max_length=100)

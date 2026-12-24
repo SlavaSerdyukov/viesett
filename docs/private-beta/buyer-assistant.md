@@ -51,3 +51,7 @@ Schedule the existing `viesett purge` on a trusted host at least daily. It also 
 ## Release evidence
 
 See [M9.1B implementation and evaluation](../implementation-report-m9-1b.md) and [M9 report](../implementation-report-m9.md). The simulator and mocked HTTP exercise the contract without model credentials. They do not measure real model relevance, instruction following, cost or latency. Use the synthetic corpus and qualified reviewers before any external activation. No operator control here authorizes deployment.
+
+## M9.3 experimental local option
+
+See the [local planning procedure](local-planning.md) for the separate loopback runtime, operator controls, synthetic benchmark and limits. This option is restricted to development and test. Existing external processing and confirmation rules remain unchanged.

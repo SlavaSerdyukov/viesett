@@ -4,6 +4,7 @@ import secrets
 import time
 from dataclasses import dataclass
 from datetime import timedelta
+from typing import Literal
 from uuid import UUID, uuid4
 
 import httpx
@@ -22,6 +23,7 @@ from viesett.assistant.contracts import (
     Mode,
     Turn,
 )
+from viesett.assistant.excerpts import extract
 from viesett.assistant.grounding import DATES, MONEY
 from viesett.assistant.narrative import (
     ContextProvider,
@@ -30,6 +32,8 @@ from viesett.assistant.narrative import (
     instructions,
     interpret,
 )
+from viesett.assistant.ollama import Ollama
+from viesett.assistant.planning import PROMPT, Planner, QueryPlan, resolve, route, sensitive
 from viesett.assistant.preparation import Prepared, prepare, prepare_question, sections
 from viesett.assistant.provider import (
     OpenAI,
@@ -59,6 +63,17 @@ class Access:
 
 
 async def access(db: AsyncSession, config: Settings, demo: bool) -> Access:
+    if config.assistant_provider == "ollama":
+        if (
+            config.environment == "production"
+            or not config.assistant_local_reviewed
+            or not config.assistant_retention_reviewed
+            or config.application_workers != 1
+        ):
+            return Access("deterministic")
+        return Access(
+            "ollama", review=(config.assistant_local_model, str(config.assistant_sections_reviewed))
+        )
     if config.assistant_provider == "simulated" and config.environment != "production":
         return Access("simulated")
     contextual = config.assistant_provider == "contextual"
@@ -225,6 +240,7 @@ class RequestState:
     selection: Selection
     gate: Access
     question: str
+    history: list[str]
 
 
 async def state(
@@ -234,7 +250,11 @@ async def state(
     if (
         not question
         or len(data.question) > config.assistant_question_limit
-        or SENSITIVE.search(question)
+        or (
+            sensitive(question)
+            if config.assistant_provider == "ollama"
+            else SENSITIVE.search(question)
+        )
     ):
         raise HTTPException(422, "Use a short question without personal details")
     await owned_workspace(db, user, wid)
@@ -257,6 +277,7 @@ async def state(
         select_context(view, question, info(row).language, history, config),
         gate,
         question,
+        history,
     )
 
 
@@ -438,6 +459,7 @@ async def ask(
     provider: Provider | None = None,
     contextual_provider: ContextProvider | None = None,
     storage: PrivateObjectStorage | None = None,
+    local_provider: Planner | None = None,
 ) -> Conversation:
     request = await state(db, user, wid, cid, data, config)
     view, row, selection, gate = request.view, request.row, request.selection, request.gate
@@ -454,7 +476,52 @@ async def ask(
     plan = local_plan(brief)
     answer = render(view, selection, plan, simulated=simulated)
     answer.origin = "simulation" if simulated else "local"
-    if brief.intent not in {"unsupported", "legal", "clarify"}:
+    if gate.mode == "ollama":
+        routing = route(view, request.question, brief.language, request.history, config)
+        selection = routing.selection
+        outcome: Literal["local", "local_plan", "local_plan_mock", "local_fallback"] = "local"
+        if routing.query:
+            usage = await reserve(db, user, config, len(routing.query.model_dump_json().encode()))
+            tokens = None
+            try:
+                engine = local_provider or Ollama(config.assistant_local_model)
+                async with asyncio.timeout(
+                    min(config.assistant_timeout_seconds, config.request_timeout_seconds * 0.75)
+                ):
+                    result = await engine.generate(
+                        PROMPT, routing.query, QueryPlan, min(192, config.assistant_output_tokens)
+                    )
+                tokens = result.tokens
+                selection = resolve(view, routing, result, config)
+                outcome = "local_plan_mock" if local_provider is not None else "local_plan"
+            except (TimeoutError, httpx.HTTPError, ProviderFailure, ValueError, RecursionError):
+                outcome = "local_fallback"
+            finally:
+                await db.execute(
+                    update(AssistantUsage)
+                    .where(AssistantUsage.id == usage)
+                    .values(tokens=tokens, busy_until=None)
+                )
+                await db.commit()
+            db.expire_all()
+            current = await snapshot(db, user, wid)
+            row = await find(db, config, wid, cid)
+            if (
+                row.updated_at != previous
+                or len(row.turns) != count
+                or current.revision != view.revision
+                or gate != await access(db, config, current.data.is_demo)
+            ):
+                raise HTTPException(409, "Dossier or conversation changed")
+        brief = selection.brief
+        answer = render(view, selection, local_plan(brief), simulated=outcome == "local_plan_mock")
+        answer.origin = outcome
+        if brief.intent == "method":
+            hits = await sections(db, user, wid, selection, config, storage)
+            excerpt = extract(answer, view, selection, hits)
+            if len(excerpt.model_dump_json().encode()) <= config.assistant_output_bytes:
+                answer = excerpt
+    elif brief.intent not in {"unsupported", "legal", "clarify"}:
         size = len(brief.model_dump_json().encode())
         if prepared:
             size = (

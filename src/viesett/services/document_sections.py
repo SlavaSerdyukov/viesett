@@ -46,6 +46,7 @@ class LocalSection:
     start: int
     text: str = field(repr=False)
     whole_line: bool = False
+    previous: str = field(default="", repr=False)
 
 
 HEADINGS = {
@@ -122,6 +123,7 @@ def ranked_sections(
                         and (
                             "\n" in page.text[start : start + 520] or start + 520 >= len(page.text)
                         ),
+                        page.text[max(0, start - 160) : max(0, start - 1)].rsplit("\n", 1)[-1],
                     ),
                 )
             )

@@ -409,12 +409,18 @@ def rule_checks(view: Snapshot, topics: list[str]) -> list[Observation]:
 
 
 def select_context(
-    view: Snapshot, question: str, language: Language, history: list[str], settings: Settings
+    view: Snapshot,
+    question: str,
+    language: Language,
+    history: list[str],
+    settings: Settings,
+    *,
+    interpretation: tuple[list[str], str] | None = None,
 ) -> Selection:
     history = (
         history[-settings.assistant_history_limit :] if settings.assistant_history_limit else []
     )
-    topics, intent = classify(question, history)
+    topics, intent = interpretation if interpretation is not None else classify(question, history)
     if intent in {"unsupported", "legal", "clarify"}:
         return Selection(
             Brief(

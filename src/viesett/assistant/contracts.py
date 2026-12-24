@@ -8,7 +8,7 @@ from viesett.domain.base import Schema
 from viesett.domain.types import Authority
 
 Language = Literal["en", "nl"]
-Mode = Literal["disabled", "deterministic", "simulated", "openai", "contextual"]
+Mode = Literal["disabled", "deterministic", "simulated", "openai", "contextual", "ollama"]
 
 
 class Ask(Schema):
@@ -53,10 +53,21 @@ class Answer(Schema):
     buyer_questions: list[str]
     follow_up: str | None
     simulated: bool
-    origin: Literal["local", "simulation", "structured", "contextual", "contextual_mock"] | None = (
-        None
-    )
+    origin: (
+        Literal[
+            "local",
+            "simulation",
+            "structured",
+            "contextual",
+            "contextual_mock",
+            "local_plan",
+            "local_plan_mock",
+            "local_fallback",
+        ]
+        | None
+    ) = None
     interpretations: list[Interpretation] = Field(default_factory=list)
+    excerpts: list[Interpretation] = Field(default_factory=list)
     clarification: str | None = None
 
 
