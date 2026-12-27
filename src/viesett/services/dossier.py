@@ -15,7 +15,6 @@ from viesett.document_intelligence.information import LABELS as INFORMATION_LABE
 from viesett.document_intelligence.quality import assess_quality
 from viesett.domain.coownership import CoSnapshot
 from viesett.domain.intelligence import (
-    UNREADABLE_PAGE_STATES,
     AnalysisKind,
     Association,
     AssociationStatus,
@@ -45,7 +44,12 @@ from viesett.services.buyer_presentation import (
 )
 from viesett.services.buyer_questions import TEMPLATES, epc_request, request
 from viesett.services.coownership import refresh_if_present
-from viesett.services.document_analysis import analysis_operational_reason, analysis_outdated
+from viesett.services.document_analysis import (
+    analysis_operational_reason,
+    analysis_outdated,
+    unreadable_page_count,
+    withheld_documents,
+)
 from viesett.services.due_diligence import refresh_due_diligence
 from viesett.services.evidence import list_findings
 from viesett.services.journey import board, get_edits
@@ -117,6 +121,9 @@ def fact_label(key: str) -> str:
 
 async def source_signature(db: AsyncSession, workspace_id: UUID) -> str:
     statements: list[Executable] = [
+        select(DocumentProcessingJob.id, DocumentProcessingJob.status)
+        .where(DocumentProcessingJob.workspace_id == workspace_id)
+        .order_by(DocumentProcessingJob.id),
         select(
             PropertyDocument.id, PropertyDocument.status, PropertyDocument.supersedes_document_id
         )
@@ -212,11 +219,17 @@ async def dossier(
             )
         )
     }
+    hidden = await withheld_documents(db, workspace_id)
+    visible = EvidenceItem.document_id.is_(None) | EvidenceItem.document_id.not_in(hidden)
     count = (
         await db.scalar(
             select(func.count())
             .select_from(EvidenceItem)
-            .where(EvidenceItem.workspace_id == workspace_id, EvidenceItem.superseded_at.is_(None))
+            .where(
+                EvidenceItem.workspace_id == workspace_id,
+                EvidenceItem.superseded_at.is_(None),
+                visible,
+            )
         )
         or 0
     )
@@ -225,7 +238,9 @@ async def dossier(
             await db.scalars(
                 select(EvidenceItem)
                 .where(
-                    EvidenceItem.workspace_id == workspace_id, EvidenceItem.superseded_at.is_(None)
+                    EvidenceItem.workspace_id == workspace_id,
+                    EvidenceItem.superseded_at.is_(None),
+                    visible,
                 )
                 .order_by(EvidenceItem.created_at, EvidenceItem.id)
                 .limit(500)
@@ -257,6 +272,7 @@ async def dossier(
                     .where(
                         EvidenceItem.workspace_id == workspace_id,
                         EvidenceItem.id.in_(reference_ids - by_evidence.keys()),
+                        visible,
                         EvidenceItem.superseded_at.is_(None),
                     )
                     .order_by(EvidenceItem.id)
@@ -354,13 +370,19 @@ async def dossier(
         if job and active:
             state = {
                 JobStatus.QUEUED: "QUEUED",
-                JobStatus.RUNNING: "READING",
+                JobStatus.RUNNING: "OCR_READING"
+                if job.request_data.get("_ocr_attempt") == job.attempt_count
+                else "READING",
                 JobStatus.FAILED_RETRYABLE: "RETRY_SCHEDULED",
             }[job.status]
         elif operational:
             state = "PROCESSING_FAILED"
         elif job and job.status == JobStatus.FAILED_TERMINAL:
             state = "FAILED"
+        if d.id in hidden and r and r.status == "READY":
+            if not active and not operational:
+                state = "NOT_ANALYZED"
+            r = None
         match_details = (
             associate([ExtractedField.model_validate(f) for f in r.fields], prop)
             if r
@@ -377,17 +399,13 @@ async def dossier(
             if f.get("key")
             in {
                 "document.epc.label",
-                "document.epc.score",
                 "document.electrical.conclusion",
                 "document.asbestos.conclusion",
                 "document.soil.issue_date",
                 "document.information.request_date",
             }
         ]
-        unreadable = sum(
-            isinstance(page, dict) and page.get("state") in UNREADABLE_PAGE_STATES
-            for page in (r.page_readability or [] if r else [])
-        )
+        unreadable = unreadable_page_count(r) if r else 0
         quality, missing = (
             assess_quality(
                 r.effective_classification,
@@ -412,7 +430,12 @@ async def dossier(
             }
             for field in r.fields:
                 if label := names_by_key.get(str(field["key"])):
-                    unit = " kWh/(m² year)" if label == "Energy score" else ""
+                    unit = (
+                        " kWh/(m² year)"
+                        if label == "Energy score"
+                        and any(f.get("key") == "document.epc.energy_score_unit" for f in r.fields)
+                        else ""
+                    )
                     summary.append(f"{label}: {field['value']}{unit}")
         if r and r.effective_classification == AnalysisKind.PROPERTY_INFORMATION:
             for entry in r.fields:

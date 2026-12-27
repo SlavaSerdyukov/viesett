@@ -339,7 +339,12 @@ export function DossierPage({ maxBytes }: { maxBytes: number }) {
               onLanguage={setAssistantLanguage}
             />
           ) : section === "documents" ? (
-            <Documents data={data} maxBytes={maxBytes} />
+            <Documents
+              data={data}
+              maxBytes={maxBytes}
+              nl={assistantLanguage === "nl"}
+              onLanguage={setAssistantLanguage}
+            />
           ) : section === "findings" ? (
             <Findings data={data} />
           ) : section === "co-ownership" ? (

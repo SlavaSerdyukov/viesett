@@ -45,7 +45,10 @@ HEADINGS = {
 
 
 def heading_pattern(kind: AnalysisKind) -> str:
-    return r"(?im)^\s*" + HEADINGS[kind] + r"\s*$"
+    title = HEADINGS[kind]
+    if kind in {AnalysisKind.AGM_MINUTES, AnalysisKind.EXTRAORDINARY_AGM_MINUTES}:
+        title = title.replace(" ", r"[ \t\n]+")
+    return r"(?im)^\s*" + title + r"\s*$"
 
 
 def category(text: str) -> WorkCategory:

@@ -69,7 +69,7 @@ STATEMENTS = (
     (
         "scope",
         "PARTIAL_PARCEL",
-        r"(?:dit bodemattest (?:gaat over|betreft) een )?deel van (?:een |"
+        r"(?:dit bodemattest (?:gaat over|betreft|heeft betrekking op) een )?deel van (?:een |"
         r"het )?(?:kadastraal )?perceel",
     ),
     (

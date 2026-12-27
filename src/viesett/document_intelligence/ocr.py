@@ -5,6 +5,8 @@ import os
 import signal
 import sys
 import unicodedata
+from collections.abc import Awaitable, Callable
+from contextvars import ContextVar
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Protocol
@@ -22,6 +24,12 @@ from viesett.document_intelligence.process_health import ocr_interruption, oom_k
 from viesett.domain.base import Schema
 from viesett.domain.intelligence import OCRProvenance, PageText, PageTextState, TextPage
 from viesett.domain.jobs import OCR_OPERATIONAL_FAILURES
+
+# Only a worker has an active job to notify. The isolated parser and offline
+# evaluations never acquire a database connection.
+ocr_started: ContextVar[Callable[[], Awaitable[None]] | None] = ContextVar(
+    "ocr_started", default=None
+)
 
 MAX_OUTPUT_BYTES = 12 * 1024 * 1024
 PROCESSING_VERSION = "pdf-reading:2.0.0"
@@ -153,6 +161,8 @@ async def read_document(
         return usable_or_raise(native, "ocr_required")
     if len(needed) > config.ocr_max_pages:
         return usable_or_raise(native, "ocr_page_limit")
+    if notify := ocr_started.get():
+        await notify()
     try:
         async with asyncio.timeout(config.ocr_timeout_seconds):
             output = await adapter.recognize(content, needed)

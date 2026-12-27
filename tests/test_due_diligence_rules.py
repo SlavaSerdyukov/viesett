@@ -89,7 +89,13 @@ def test_renovation_never_assumes_residential_or_deadline(
 
 def test_actual_deed_date_and_sufficient_conditions_allow_calculation() -> None:
     ctx = context(
-        doc(AnalysisKind.EPC, label="E", residential=True),
+        doc(
+            AnalysisKind.EPC,
+            label="E",
+            residential=True,
+            issue_date="2026-01-03",
+            certificate_id="TEST",
+        ),
         **{
             "transaction.qualifying_transfer": True,
             "transaction.authentic_deed_date": "2026-02-28",
@@ -101,6 +107,9 @@ def test_actual_deed_date_and_sufficient_conditions_allow_calculation() -> None:
     assert finding.severity == Severity.WARNING and "2032-02-28" in finding.details
     assert finding.rule.version == "1.0.0" and finding.rule.official_source_reference
     assert finding.evidence_ids
+    incomplete = replace(ctx, documents=(doc(AnalysisKind.EPC, label="E", residential=True),))
+    limited = next(f for f in evaluate(incomplete).findings if f.code == "FL_EPC_RENOVATION")
+    assert limited.severity == Severity.REVIEW and "2032-02-28" not in limited.details
     conflict = replace(ctx, documents=(ctx.documents[0], doc(AnalysisKind.EPC, label="D")))
     assert (
         next(f for f in evaluate(conflict).findings if f.code == "FL_EPC_RENOVATION").severity
@@ -266,7 +275,12 @@ def test_electrical_requirement_keeps_history_and_exemption_conditions() -> None
 def test_soil_required_presence_coverage_and_risk_are_separate() -> None:
     certificate = doc(
         AnalysisKind.SOIL_CERTIFICATE,
-        **{"parcel.capakey": "11001B0001/00S000", "risk_ground": True},
+        **{
+            "parcel.capakey": "11001B0001/00S000",
+            "risk_ground": True,
+            "certificate_id": "TEST-22",
+            "issue_date": "2026-03-19",
+        },
     )
     ctx = replace(
         context(certificate, **{"transaction.ground_transfer": True}),

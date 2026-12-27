@@ -1,5 +1,9 @@
 # Local OCR and page readability
 
+M11 exposes `OCR_READING` only after a running worker reaches the OCR adapter for its current attempt. The worker records an internal attempt number in the existing job JSON under the current lease. The value carries no content, cannot be supplied by an API caller and does not apply to a later attempt. A short job can finish between two browser polls. This status covers the OCR phase through finalization and says nothing about recognition accuracy.
+
+An unreadable, failed or unprocessed page can coexist with useful text on another page. Preserve that text and its original page number for review. Incomplete readings cannot establish certificate presence under [the M11 content policy](adapters.md#m11-current-policy). A usable OCR page can still have an unreadable date, a lost accent or an ambiguous conclusion. Inspect the PDF before relying on an observation. See the [synthetic scan results](m11-measurements.md) and [operator exercise](../private-beta/m10-m11-acceptance.md).
+
 The bounded pypdf subprocess reads native text first. It accepts a page with at least 30 alphanumeric characters and at most 10% non-whitespace control or private-use characters. A physically empty content stream without annotation is blank. Short covers, plans, photos and other pages with content and insufficient text are OCR candidates. When their content cannot be distinguished safely, they stay unreadable for review.
 
 | Page state | Meaning |

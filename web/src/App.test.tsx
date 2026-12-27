@@ -519,9 +519,52 @@ it("shows weak extraction and unconfirmed association even after processing comp
   expect(screen.getByRole("button", { name: "Retry reading" })).toBeVisible();
 });
 
+it("explains why a recognized map cannot clear soil coverage in both languages", async () => {
+  const d = data();
+  Object.assign(d.documents[0], {
+    kind: "PROPERTY_INFORMATION",
+    status: "ANALYZED",
+    association: "MATCHED",
+    extraction_quality: "PARTIAL",
+    can_view: true,
+    missing_fields: ["Request date"],
+  });
+  await page("documents", d);
+  expect(screen.getByText(/cannot replace a soil certificate/)).toBeVisible();
+  await userEvent.click(screen.getByText("Documentuitleg in het Nederlands"));
+  expect(
+    screen.getByText(/Vraag het bodemattest afzonderlijk aan/),
+  ).toBeVisible();
+  expect(screen.getByText(/Niet vastgesteld: Aanvraagdatum/)).toBeVisible();
+});
+
+it("does not grant individual credit when the check uses multiple sources", async () => {
+  const d = data();
+  const doc = d.documents[0];
+  Object.assign(doc, {
+    kind: "EPC",
+    status: "ANALYZED",
+    association: "MATCHED",
+    can_view: true,
+    extraction_quality: "COMPLETE",
+  });
+  d.requirements = [
+    {
+      ...d.requirements[0],
+      kind: "EPC",
+      presence: "PRESENT",
+      document_ids: [doc.id, "second"],
+    },
+  ];
+  await page("documents", d);
+  expect(screen.getByText(/available documents together/)).toBeVisible();
+  expect(screen.queryByText(/Usable for a document check/)).toBeNull();
+});
+
 it.each([
   ["QUEUED", "QUEUED", "Queued for analysis"],
   ["READING", "RUNNING", "Reading document"],
+  ["OCR_READING", "RUNNING", "Reading scanned pages with OCR"],
 ] as const)(
   "restores a %s job on a fresh page",
   async (status, jobStatus, label) => {

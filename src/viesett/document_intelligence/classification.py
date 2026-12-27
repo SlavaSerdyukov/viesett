@@ -13,18 +13,23 @@ from viesett.domain.intelligence import (
 
 SIGNALS: dict[AnalysisKind, tuple[tuple[str, str, float], ...]] = {
     AnalysisKind.EPC: (
-        ("epc_heading", r"\benergieprestatiecertificaat\b", 0.6),
+        ("epc_heading", r"(?m)^[ \t]*energieprestatie(?:-?[ \t]*\n[ \t]*)?certificaat[ \t]*$", 0.6),
         ("veka_issuer", r"\bVEKA\b|vlaams energie.{0,10}klimaatagentschap", 0.2),
         ("epc_fields", r"\benergiescore\b|\bEPC.label\b|kWh\s*/\s*m[²2]", 0.2),
     ),
     AnalysisKind.ASBESTOS_CERTIFICATE: (
-        ("asbestos_heading", r"\basbestattest\b|\basbestinventarisattest\b", 0.6),
+        ("asbestos_heading", r"(?m)^[ \t]*asbest(?:inventaris)?attest[ \t]*$", 0.6),
         ("ovam_issuer", r"\bOVAM\b|openbare vlaamse afvalstoffenmaatschappij", 0.2),
         ("asbestos_conclusion", r"\basbestveilig\b|asbestmaterialen", 0.2),
     ),
     AnalysisKind.ELECTRICAL_INSPECTION: (
-        ("electrical_heading", r"(?:verslag|controle|keuring).{0,50}elektrische installatie", 0.6),
-        ("arei_marker", r"\bAREI\b|algemeen reglement op de elektrische", 0.2),
+        (
+            "electrical_heading",
+            r"(?m)^[ \t]*(?:(?:verslag|controle|keuring).{0,50}elektrische installatie"
+            r"|rapport de contrôle\s+de l['’]installation électrique)\b",
+            0.6,
+        ),
+        ("arei_marker", r"\b(?:AREI|RGIE)\b|algemeen reglement op de elektrische", 0.2),
         ("inspection_fields", r"\b(?:inbreuken|gelijkvormigheid|niet.conform|conform)\b", 0.2),
     ),
     AnalysisKind.SOIL_CERTIFICATE: (
@@ -43,13 +48,17 @@ SIGNALS: dict[AnalysisKind, tuple[tuple[str, str, float], ...]] = {
         ),
     ),
 }
-CLASSIFIER_VERSION = "signals:2.3.0"
+CLASSIFIER_VERSION = "signals:2.4.0"
 
 
 def effective_kind(prediction: Classification, manual: AnalysisKind | None) -> AnalysisKind:
     # Keep the correction in history. A verified extract heading plus request
     # structure cannot be converted into a certificate by a dropdown.
-    if prediction.predicted_kind == AnalysisKind.PROPERTY_INFORMATION:
+    if "contradictory_structure" in prediction.matched_signals:
+        return AnalysisKind.UNKNOWN
+    if prediction.predicted_kind == AnalysisKind.PROPERTY_INFORMATION or (
+        prediction.predicted_kind != AnalysisKind.UNKNOWN and manual != AnalysisKind.UNKNOWN
+    ):
         return prediction.predicted_kind
     return manual or prediction.predicted_kind
 
@@ -119,24 +128,35 @@ def classify(pages: PageText) -> Classification:
     scored.sort(reverse=True)
     score, kind, signals = scored[0]
     # A mixed packet with two document headings is not a standardized document.
+    # Later pages may disqualify an apparently clear cover. They cannot establish
+    # a family by themselves.
+    packet = (
+        text + "\n" + unicodedata.normalize("NFKC", "\n".join(readable[5:])).replace("\u00ad", "")
+    )
     competing_headings = sum(
-        bool(re.search(signals[0][1], text, re.I)) for signals in SIGNALS.values()
-    ) + sum(bool(re.search(heading_pattern(kind), text)) for kind in HEADINGS)
+        bool(re.search(definitions[0][1], packet, re.I)) for definitions in SIGNALS.values()
+    ) + sum(bool(re.search(heading_pattern(kind), packet)) for kind in HEADINGS)
     report = identify(pages)
-    if report:
-        competing_headings += 1
-        if competing_headings == 1 and not is_waterinfo_report(pages):
-            return Classification(
-                predicted_kind=AnalysisKind.PROPERTY_INFORMATION,
-                confidence=1,
-                matched_signals=["information_request", report[0], "request_layout"],
-                classifier_version=CLASSIFIER_VERSION,
-            )
-    if pages.pages and is_waterinfo_report(pages):
+    water = bool(pages.pages) and is_waterinfo_report(pages)
+    # A dropdown cannot turn a sales notice, invitation or mixed bundle into evidence.
+    if competing_headings + bool(report) + water > 1 or re.search(
+        r"(?im)^[ \t]*(?:te koop\b[^\n]{0,100}energieprestatiecertificaat|"
+        r"(?:uitnodiging|convocation)\b[^\n]{0,80}(?:vergadering|assemblée))",
+        text,
+    ):
         return Classification(
-            predicted_kind=AnalysisKind.FLOOD_REPORT
-            if competing_headings == 0
-            else AnalysisKind.UNKNOWN,
+            matched_signals=["contradictory_structure"], classifier_version=CLASSIFIER_VERSION
+        )
+    if report:
+        return Classification(
+            predicted_kind=AnalysisKind.PROPERTY_INFORMATION,
+            confidence=1,
+            matched_signals=["information_request", report[0], "request_layout"],
+            classifier_version=CLASSIFIER_VERSION,
+        )
+    if water:
+        return Classification(
+            predicted_kind=AnalysisKind.FLOOD_REPORT,
             confidence=1.0,
             matched_signals=[
                 "waterinfo_cover",

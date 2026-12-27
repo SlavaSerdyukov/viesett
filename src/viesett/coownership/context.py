@@ -24,6 +24,7 @@ class Document:
     fields: tuple[Fact, ...]
     parse_status: str
     source_sha256: str
+    incomplete_reading: bool = False
 
     def all(self, key: str, group: str | None = None) -> list[Fact]:
         return [

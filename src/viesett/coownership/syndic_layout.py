@@ -9,16 +9,19 @@ from viesett.domain.intelligence import TextPage
 SECTIONS = {
     "BUILDING": (
         r"(?:financiële gegevens (?:van het )?gebouw|gebouwtotalen|"
-        r"gemeenschappelijke fondsen|kapitaal gebouw)"
+        r"gemeenschappelijke fondsen|kapitaal gebouw|fonds de l['’]immeuble)"
     ),
-    "LOT": r"(?:privatieve kavel|individuele kavel|bedragen per kavel|privatieve kosten)",
+    "LOT": (
+        r"(?:privatieve kavel|individuele kavel|bedragen per kavel|"
+        r"privatieve kosten|lot privatif)"
+    ),
     "WORKS": r"(?:werken en beslissingen|geplande werken|beslissingen algemene vergadering)",
     "LITIGATION": r"(?:procedures en geschillen|gerechtelijke procedures)",
     "IDENTITY": r"(?:identificatie (?:gebouw|vme)|gebouwgegevens)",
 }
 ALIASES = {
-    "Werkkapitaal": r"(?:stand (?:van het )?)?werk[\s-]*(?:kapitaal|fonds)",
-    "Reservekapitaal": r"(?:stand (?:van het )?)?reserve[\s-]*(?:kapitaal|fonds)",
+    "Werkkapitaal": r"(?:stand (?:van het )?)?werk[\s-]*(?:kapitaal|fonds)|fonds de roulement",
+    "Reservekapitaal": r"(?:stand (?:van het )?)?reserve[\s-]*(?:kapitaal|fonds)|fonds de réserve",
     "Achterstallen verkoper": (
         r"(?:achterstallen (?:van de )?verkoper|openstaande schulden "
         r"verkoper|achterstal uittredende mede-eigenaar)"
@@ -80,12 +83,18 @@ def lines(page: TextPage, syndic: bool) -> Iterator[Row]:
             continue
         cells = [c.strip() for c in re.split(r"\s*[|]\s*|\t+| {2,}", line)]
         if cells[0].lower() in {"fonds", "omschrijving", "kapitaal"}:
-            columns = [c.upper() for c in cells[1:]]
+            columns = [
+                {"IMMEUBLE": "GEBOUW", "LOT": "KAVEL"}.get(c.upper(), c.upper()) for c in cells[1:]
+            ]
             if len(columns) != 2 or set(columns) != {"GEBOUW", "KAVEL"}:
-                columns = []
+                columns = ["UNKNOWN"]
             continue
-        if len(cells) == 3 and (name := label(cells[0])) in CAPITAL:
-            if not columns:
+        if (
+            len(cells) >= 2
+            and (name := label(cells[0])) in CAPITAL
+            and (columns or "|" in line or len(cells) > 2)
+        ):
+            if len(columns) != 2 or len(cells) != 3:
                 yield Row("", start, end, section, malformed=True)
                 continue
             for col, amount in zip(columns, cells[1:], strict=True):

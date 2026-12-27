@@ -20,12 +20,17 @@ import type {
 import { associationLabel, date, documentReadingStatus, kind } from "../copy";
 import { Requirements } from "../Requirements";
 import { activeDocumentJob } from "../polling";
+import { DocumentQuality, matchNL, readingNL } from "./DocumentQuality";
 export function Documents({
   data,
   maxBytes,
+  nl = false,
+  onLanguage,
 }: {
   data: Dossier;
   maxBytes: number;
+  nl?: boolean;
+  onLanguage?: (language: string) => void;
 }) {
   const uploadedHeading = useRef<HTMLHeadingElement>(null);
   const [completedAction, setCompletedAction] = useState(0);
@@ -169,9 +174,19 @@ export function Documents({
         <Requirements items={data.requirements} />
       </section>
       <h2 className="group-title" tabIndex={-1} ref={uploadedHeading}>
-        Uploaded documents{" "}
+        {nl ? "Geüploade documenten" : "Uploaded documents"}{" "}
         <span className="muted">{data.documents.length}</span>
       </h2>
+      {onLanguage && data.documents.length > 0 && (
+        <button
+          className="text-button"
+          onClick={() => onLanguage(nl ? "en" : "nl")}
+        >
+          {nl
+            ? "Document guidance in English"
+            : "Documentuitleg in het Nederlands"}
+        </button>
+      )}
       {data.documents.length ? (
         data.documents.map((d) => (
           <article className="panel document-row" key={d.id}>
@@ -195,26 +210,31 @@ export function Documents({
                           ? "REVIEW"
                           : d.status
                   }
-                  text={documentReadingStatus(d.status, d.extraction_quality)}
+                  text={
+                    nl
+                      ? readingNL(d)
+                      : documentReadingStatus(d.status, d.extraction_quality)
+                  }
                 />
                 <Badge
                   status={d.association}
-                  text={associationLabel(d.association)}
+                  text={nl ? matchNL(d) : associationLabel(d.association)}
                 />
               </div>
-              {!!d.missing_fields?.length && (
-                <p>Could not read: {d.missing_fields.join(", ")}.</p>
-              )}
-              {d.association_note && <p>{d.association_note}</p>}
+              <DocumentQuality
+                doc={d}
+                requirements={data.requirements}
+                nl={nl}
+              />
+              {!nl && d.association_note && <p>{d.association_note}</p>}
               {d.status === "PROCESSING_FAILED" &&
                 d.extraction_quality === "PARTIAL" && (
                   <p>
                     Partially analyzed. Information already read is available.
                   </p>
                 )}
-              {d.next_action && <p>{d.next_action}</p>}
-              {activeDocumentJob(d.job_status) && (
-                <p>You can leave this page while Viesett reads the document.</p>
+              {!nl && d.next_action && !d.missing_fields.length && (
+                <p>{d.next_action}</p>
               )}
               {d.unreadable_pages > 0 &&
                 d.page_count &&

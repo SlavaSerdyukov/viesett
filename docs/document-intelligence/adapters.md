@@ -1,4 +1,30 @@
-# Deterministic adapters, version 1.0.0
+# Deterministic document adapters
+
+## M11 current policy
+
+The [coverage audit and source review](m11-coverage.md) describes the M10 starting point. The [M11 verification report](../implementation-report-m11.md) and [measured cases](m11-measurements.md) describe the following changes.
+
+* `signals:2.4.0` uses NFKC and removes soft hyphens for classification. Early readable pages supply headings. Additional headings anywhere can disqualify a packet. Structured requests and Waterinfo covers have their own checks. An invitation, an advertisement with the supported rejection pattern or contradictory structure stays UNKNOWN. The chosen correction is kept separately. A conclusive family wins over a conflicting selection. A selection can still guide an undecided parser, with field and association checks intact.
+* `epc:2.1.0` keeps a printed label separate from a score, recognizes wrapped headings, spaced thousands and decimal commas and only records an annual unit where printed. A score-only cover cannot establish a label. A certificate reference accepts numeric identifiers and structured uppercase alphabetic codes with multiple hyphenated segments. Single words and missing references need review.
+* `electrical:2.1.0` supports a bounded French RGIE heading, installation, date and explicit decision wording. An exception after a positive phrase defeats the simple assertion. `asbestos:2.1.0` keeps inspection scope, conclusion, count, advice and action distinct. Neither family establishes safety outside the documented scope.
+* `soil:2.1.0` checks labelled or standalone full parcel keys and additional partial-scope wording. A neighbouring parcel mentioned in prose provides no coverage. GIR, risk, investigation and contamination statements retain distinct meanings. The property-information adapter remains separate.
+* `waterinfo-report:1.2.0` reads literal P and G cover values before supported legend headings. Several full keys on the cover suppress unallocated scores. Several numbered buildings suppress an ambiguous G. Short components need a unique comparable division. Graphic symbols, colors and nearby parcels convey no grade.
+* `syndic:2.1.0` and `co-ownership:1.1.0` support explicit Dutch and French building and lot headers, either column order, repeated headers and wrapped meeting titles. A page needs its own column context. An orphaned or ragged row provides no allocation. Existing exact costs, declarations, project and period rules still apply. Multi-page prose, legal clauses and arbitrary accounting tables need review.
+
+The `certificate-content:2` policy is part of the evaluation fingerprint. A current, readable, matched document with consistent observations must also supply the required evidence below. Applicability, legal obligations, adverse findings and content checks remain separate. This is a conservative product policy. It does not authenticate a certificate.
+
+|Family|Minimum supported evidence, subject to current date and validity checks|
+|---|---|
+|Residential EPC|Reference, eligible issue date, explicit residential scope and printed label|
+|Asbestos|Reference, issue date, conclusion and the relevant scope variant|
+|Installation|Inspection type, inspection date and explicit outcome. A documented negative outcome can satisfy the information check.|
+|Soil|Reference and issue date per eligible certificate, qualifying GIR, risk or conclusion evidence and no partial scope. Together the eligible certificates must cover every selected parcel.|
+
+Under `co-ownership-evaluation:1.2.0`, a matching packet containing an unreadable page leaves the case open for review. Its readable document observations remain available to inspect. They cannot establish an enterprise anchor, absence of arrears, financial balance, package completeness or allocation. A separate complete copy can support the check.
+
+Keep all conflicting addresses and unit identifiers for matching. Contradictory singleton certificate readings are withheld or marked for review. A failed, pending, replaced or version-incompatible analysis cannot supply current evidence. Re-read older documents in the application before comparing results. New locators preserve analysis generation, page, normalized page-text span, parser version, extraction method and applicable context. OCR locators include the engine and version. No character offsets are inferred from the classification-only string.
+
+## Historical version 1.0.0
 
 This page describes the original adapter baseline. See the [M9.1A report](../implementation-report-m9-1a.md) for updated classification, soil, syndic and property information formats, correction policy and retrieval limits.
 

@@ -31,6 +31,7 @@ export const statusLabels: Record<string, string> = {
   PROCESSING_FAILED: "Processing could not be completed",
   QUEUED: "Queued for analysis",
   READING: "Reading document",
+  OCR_READING: "Reading scanned pages with OCR",
   RETRY_SCHEDULED: "Processing temporarily interrupted. Retrying.",
   PENDING: "Waiting",
   IN_PROGRESS: "Analyzing",
@@ -93,6 +94,7 @@ export function documentReadingStatus(status: string, quality?: string | null) {
     [
       "QUEUED",
       "READING",
+      "OCR_READING",
       "RETRY_SCHEDULED",
       "FAILED",
       "PROCESSING_FAILED",

@@ -1,10 +1,11 @@
 """Conservative labeled fields and explicit statements, never a general PDF interpreter."""
 
 import re
+import unicodedata
 from datetime import datetime
 
 from viesett.document_intelligence import information
-from viesett.document_intelligence.epc_layout import residential_layout
+from viesett.document_intelligence.epc_layout import MONTHS, residential_layout
 from viesett.document_intelligence.layouts import (
     asbestos_cover,
     electrical_layout,
@@ -19,22 +20,37 @@ from viesett.domain.intelligence import AnalysisKind, AsbestosVariant, Extracted
 from viesett.domain.types import EpcLabel
 
 VERSIONS = {
-    AnalysisKind.EPC: "epc:2.0.0",
-    AnalysisKind.ASBESTOS_CERTIFICATE: "asbestos:2.0.0",
-    AnalysisKind.ELECTRICAL_INSPECTION: "electrical:2.0.0",
-    AnalysisKind.SOIL_CERTIFICATE: "soil:2.0.0",
+    AnalysisKind.EPC: "epc:2.1.0",
+    AnalysisKind.ASBESTOS_CERTIFICATE: "asbestos:2.1.0",
+    AnalysisKind.ELECTRICAL_INSPECTION: "electrical:2.1.0",
+    AnalysisKind.SOIL_CERTIFICATE: "soil:2.1.0",
     AnalysisKind.PROPERTY_INFORMATION: information.VERSION,
-    AnalysisKind.FLOOD_REPORT: "waterinfo-report:1.1.0",
+    AnalysisKind.FLOOD_REPORT: "waterinfo-report:1.2.0",
     AnalysisKind.UNKNOWN: "unknown:1.0.0",
 }
 
-VERSIONS.update({kind: "co-ownership:1.0.0" for kind in CO_KINDS})
-VERSIONS[AnalysisKind.SYNDIC_INFORMATION] = "syndic:2.0.0"
+VERSIONS.update({kind: "co-ownership:1.1.0" for kind in CO_KINDS})
+VERSIONS[AnalysisKind.SYNDIC_INFORMATION] = "syndic:2.1.0"
 CAPAKEY = r"\b[0-9]{5}[A-Z][0-9]{4}[/\-][0-9]{2}[A-Z_0][0-9]{3}\b"
-DATE = r"(?:\d{4}-\d{2}-\d{2}|\d{1,2}[./-]\d{1,2}[./-]\d{4})"
+DATE = r"(?:\d{4}-\d{2}-\d{2}|\d{1,2}[./-]\d{1,2}[./-]\d{4}|\d{1,2}[ \t]+[a-zéû]{3,10}[ \t]+\d{4})"
+FR_MONTHS = (
+    "janvier février mars avril mai juin juillet août septembre octobre novembre décembre".split()
+)
+MONTH_NUMBER = {m: n for names in (MONTHS, FR_MONTHS) for n, m in enumerate(names, 1)}
 
 
 def parse_date(value: str) -> str | None:
+    parts = unicodedata.normalize("NFC", value).casefold().split()
+    if (
+        len(parts) == 3
+        and parts[1] in MONTH_NUMBER
+        and re.fullmatch(r"\d{1,2}", parts[0])
+        and re.fullmatch(r"\d{4}", parts[2])
+    ):
+        try:
+            return datetime(int(parts[2]), MONTH_NUMBER[parts[1]], int(parts[0])).date().isoformat()
+        except ValueError:
+            return None
     for pattern in ("%Y-%m-%d", "%d/%m/%Y", "%d.%m.%Y", "%d-%m-%Y"):
         try:
             return datetime.strptime(value, pattern).date().isoformat()
@@ -106,7 +122,8 @@ def extract_fields(pages: PageText, kind: AnalysisKind) -> list[ExtractedField]:
                     r"(?:controleorganisme|keuringsorganisme|organisme agréé|organisme de contrôle)"
                 ),
                 "inspection_type": (
-                    "(?:type (?:controle|keuring)|aard van (?:het onderzoek|de keuring))"
+                    "(?:type (?:controle|keuring|de contrôle)|"
+                    "aard van (?:het onderzoek|de keuring))"
                 ),
             }
         )
@@ -131,7 +148,7 @@ def extract_fields(pages: PageText, kind: AnalysisKind) -> list[ExtractedField]:
     }
     if kind == AnalysisKind.ELECTRICAL_INSPECTION:
         date_labels["inspection_date"] = (
-            r"(?:inspectiedatum|keuringsdatum|datum (?:controle|onderzoek))"
+            r"(?:inspectiedatum|keuringsdatum|datum (?:controle|onderzoek)|date du contrôle)"
         )
     if kind == AnalysisKind.SOIL_CERTIFICATE:
         date_labels["issue_date"] = r"(?:datum(?: bodemattest)?|afgeleverd op|uitgiftedatum)"
@@ -147,8 +164,16 @@ def extract_fields(pages: PageText, kind: AnalysisKind) -> list[ExtractedField]:
             continue
         text = page.text
         for key, label in labels.items():
-            for m in re.finditer(r"(?im)^\s*" + label + r"\s*:\s*([^\n]{1,300})$", text):
+            for m in re.finditer(
+                r"(?im)^[ \t]*" + label + r"[ \t]*:[ \t]*(?:\n[ \t]*)?([^:\n]{1,300})$", text
+            ):
                 value = m.group(1).strip()
+                # Some issuers use segmented alphabetic references. A bare word
+                # or a wrapped heading below an empty reference is insufficient.
+                if key == "certificate_id" and not re.fullmatch(
+                    r"(?=.*\d)[\w./ -]{2,90}|(?:[A-Z]{2,16}-){2,4}[A-Z]{2,16}", value
+                ):
+                    continue
                 if value:
                     add(key, value, page.number, m.start(1), m.end(1))
         for key, label in date_labels.items():
@@ -156,9 +181,12 @@ def extract_fields(pages: PageText, kind: AnalysisKind) -> list[ExtractedField]:
                 value = parse_date(m.group(1))
                 if value:
                     add(key, value, page.number, m.start(1), m.end(1), "date")
+                elif key == "valid_until":
+                    add("conflict", key, page.number, m.start(1), m.end(1))
         if kind == AnalysisKind.EPC:
             for m in re.finditer(
-                r"(?im)^\s*(?:EPC.label|energielabel|label)\s*:?\s*(A\+|[A-F])\s*$", text
+                r"(?im)^\s*(?:EPC[ -]label|energie(?:-?\s*)label|label)\s*:?\s*(A\+|[A-F])\s*$",
+                text,
             ):
                 add(
                     "label",
@@ -170,13 +198,17 @@ def extract_fields(pages: PageText, kind: AnalysisKind) -> list[ExtractedField]:
                 )
             for m in re.finditer(
                 (
-                    r"(?im)^\s*(?:energiescore|energieverbruik)\s*:?\s*(-?\d{1,4}"
+                    r"(?im)^\s*(?:energiescore|energieverbruik)\s*:?\s*"
+                    r"(-?(?:\d{1,4}|\d[ \xa0]\d{3}|\d[.]\d{3}(?=,))"
                     r"(?:[.,]\d{1,2})?)\s*(kWh\s*/\s*\(?m[²2]"
                     r"(?:[.\s/]*jaar|\s+per jaar)?)\)?\s*$"
                 ),
                 text,
             ):
-                score = float(m.group(1).replace(",", "."))
+                number = "".join(m[1].split())
+                score = float(
+                    number.replace(".", "").replace(",", ".") if "," in number else number
+                )
                 if -1000 <= score <= 3000:
                     add("energy_score", score, page.number, m.start(1), m.end(1), "decimal")
                     if "jaar" in m[2].casefold():
@@ -234,12 +266,14 @@ def extract_fields(pages: PageText, kind: AnalysisKind) -> list[ExtractedField]:
                 "privatieve delen": AsbestosVariant.PRIVATE_UNIT,
                 "privatief deel": AsbestosVariant.PRIVATE_UNIT,
                 "gemene delen": AsbestosVariant.COMMON_PARTS,
+                "gemeenschappelijke delen": AsbestosVariant.COMMON_PARTS,
                 "gemeenschappelijk gebruikte delen": AsbestosVariant.COMMONLY_USED_PARTS,
             }
             for m in re.finditer(
                 (
                     "(?im)^\\s*(?:onderwerp|toepassingsgebied)\\s*:\\s*(privatieve "
-                    "delen|privatief deel|gemene delen|gemeenschappelijk gebruikte "
+                    "delen|privatief deel|gemene delen|gemeenschappelijke delen|"
+                    "gemeenschappelijk gebruikte "
                     "delen)\\s*$"
                 ),
                 text,
@@ -251,37 +285,51 @@ def extract_fields(pages: PageText, kind: AnalysisKind) -> list[ExtractedField]:
                 r"(?im)^\s*(verwijderen|beheren|dringend verwijderen)\s*:\s*([^\n]{1,300})$", text
             ):
                 add("action", m.group(0).strip(), page.number, m.start(), m.end())
+            for key, label in (("recommendation", "aanbeveling"), ("action", "verplichte actie")):
+                for m in re.finditer(
+                    r"(?im)^[ \t]*" + label + r"[ \t]*:[ \t]*([^\n]{1,300})$", text
+                ):
+                    add(key, m[1].strip(), page.number, m.start(1), m.end(1))
         elif kind == AnalysisKind.ELECTRICAL_INSPECTION:
             electrical_layout(page, add, parse_date)
             for m in re.finditer(
                 (
-                    "(?im)^\\s*(?:besluit|conclusie|resultaat)\\s*:\\s*(niet[- "
-                    "]conform|conform|voldoet niet|voldoet)\\s*$"
+                    r"(?im)^\s*(?:besluit|conclusie|resultaat|conclusion)\s*:\s*"
+                    r"(niet[- ]conform|conform|voldoet niet|voldoet|(?:non[ -])?conforme)"
+                    r"[ \t]*\.?[ \t]*$"
                 ),
                 text,
             ):
                 add(
                     "conforming",
-                    m.group(1).lower() in {"conform", "voldoet"},
+                    m.group(1).lower() in {"conform", "conforme", "voldoet"},
                     page.number,
                     m.start(1),
                     m.end(1),
                     "boolean",
                 )
                 add("conclusion", m.group(1), page.number, m.start(1), m.end(1))
-            for key, label in {"violation": "inbreuk", "follow_up": "opvolging"}.items():
+            for key, label in {
+                "violation": "(?:inbreuk|infraction)",
+                "follow_up": "(?:opvolging|suivi)",
+            }.items():
                 for m in re.finditer(
                     r"(?im)^\s*" + label + r"(?:\s+\d+)?\s*:\s*([^\n]{1,300})$", text
                 ):
                     add(key, m.group(1).strip(), page.number, m.start(1), m.end(1))
         elif kind == AnalysisKind.SOIL_CERTIFICATE:
-            for m in re.finditer(CAPAKEY, text, re.I):
+            for m in re.finditer(
+                r"(?im)^[ \t]*(?:(?:capakey|perceelnummer|perceelsleutel)[ \t]*:?[ \t]*)?("
+                + CAPAKEY
+                + r")[ \t]*$",
+                text,
+            ):
                 add(
                     "parcel.capakey",
-                    m.group().upper().replace("-", "/"),
+                    m[1].upper().replace("-", "/"),
                     page.number,
-                    m.start(),
-                    m.end(),
+                    m.start(1),
+                    m.end(1),
                 )
             soil_layout(page, add, parse_date, DATE)
     # Conflicting singleton values are absent, never first-match-wins. Repeated
@@ -296,6 +344,7 @@ def extract_fields(pages: PageText, kind: AnalysisKind) -> list[ExtractedField]:
         "document.electrical.violation",
         "document.electrical.follow_up",
         "document.asbestos.action",
+        "document.asbestos.recommendation",
         "document.asbestos.asbestos_safe",
         "document.asbestos.conclusion",
         "document.flood.parcel.capakey",
@@ -311,7 +360,12 @@ def extract_fields(pages: PageText, kind: AnalysisKind) -> list[ExtractedField]:
             result.extend({str(f.value): f for f in group}.values())
         elif len(values) == 1:
             result.append(group[0])
-        elif key in {
+        elif key.endswith((".address", ".box_number")):
+            # Retain all contradictory identifiers for association, never just one.
+            result.extend(group)
+        elif key.startswith(
+            ("document.epc.", "document.electrical.", "document.asbestos.")
+        ) or key in {
             "document.soil.conclusion_status",
             "document.soil.risk_ground",
             "document.soil.scope",
@@ -325,7 +379,7 @@ def extract_fields(pages: PageText, kind: AnalysisKind) -> list[ExtractedField]:
             result.extend(
                 f.model_copy(
                     update={
-                        "key": "document.soil.conflict",
+                        "key": f"document.{prefix}.conflict",
                         "value_kind": "text",
                         "value": key.rsplit(".", 1)[-1],
                     }

@@ -1,5 +1,7 @@
 # Controlled private buyer evaluation
 
+Use the [combined M10 and M11 in-app checklist](m10-m11-acceptance.md) for the current operator run. It includes a separate synthetic rehearsal, authorized property setup, expected outcomes, observation fields and cleanup. Automated browser results cannot complete this checklist.
+
 The purpose is to learn where buyers cannot understand or complete the existing dossier workflow. Use a small operator-provisioned cohort after [the operational checklist](checklist.md) is satisfied. Start with the labeled synthetic sample, then use entitled real material only under a reviewed private-data procedure. No buyers were studied in M6.
 
 Ask the participant to attempt these tasks without a guided walkthrough:

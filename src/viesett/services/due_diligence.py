@@ -25,6 +25,7 @@ from viesett.domain.schemas import FindingCreate, FindingProvenance
 from viesett.domain.types import Authority, DocumentStatus
 from viesett.rules.catalog import CATALOG
 from viesett.rules.engine import DocumentInput, Fact, RuleContext, evaluate
+from viesett.services.document_analysis import unreadable_page_count, withheld_documents
 from viesett.services.evidence import record_finding
 from viesett.services.ownership import owned_workspace
 from viesett.services.property_snapshot import snapshot
@@ -88,8 +89,11 @@ async def refresh_due_diligence(
     )
     by_id = {str(e.id): e for e in evidence}
     inputs = []
+    hidden = await withheld_documents(db, workspace_id)
     for doc in documents:
         latest = next((r for r in runs if r.document_id == doc.id), None)
+        if doc.id in hidden and latest and latest.status == ExtractionStatus.READY:
+            latest = None
         if latest is None:
             inputs.append(
                 DocumentInput(
@@ -106,11 +110,21 @@ async def refresh_due_diligence(
         fields = [ExtractedField.model_validate(f) for f in latest.fields]
         association = associate(fields, identity)
         grouped: dict[str, list[Fact]] = {}
-        valid_ids = []
+        valid_ids: list[UUID] = []
         for field, eid in zip(fields, latest.evidence_ids, strict=True):
             item = by_id.get(eid)
-            if item is None or item.authority != Authority.DOCUMENTED or item.document_id != doc.id:
-                continue
+            if (
+                item is None
+                or item.authority != Authority.DOCUMENTED
+                or item.document_id != doc.id
+                or item.key != field.key
+                or item.typed_value.get("value") != field.value
+                or item.source_locator.get("page") != field.page
+                or item.source_locator.get("analysis_generation") != latest.generation
+            ):
+                grouped.clear()
+                valid_ids.clear()
+                break
             key = field.key.split(".", 2)[2]
             grouped.setdefault(key, []).append(Fact(field.value, (item.id,)))
             valid_ids.append(item.id)
@@ -122,6 +136,7 @@ async def refresh_due_diligence(
                 association.status,
                 {key: tuple(values) for key, values in grouped.items()},
                 tuple(valid_ids),
+                incomplete_reading=unreadable_page_count(latest) > 0,
             )
         )
     # Regulatory predicates accept explicit trusted facts, never inferred AI or
@@ -203,13 +218,14 @@ async def refresh_due_diligence(
             for key, f in facts.items()
         },
         "context_input_policy": "user-transaction-context:2.0.0",
-        "soil_presence_policy": "certificate-content:1",
+        "document_presence_policy": "certificate-content:2",
         "blocked_context_keys": [key for key in sorted(blocked_context_keys)],
         "documents": [
             {
                 "id": str(d.id),
                 "kind": d.kind.value,
                 "status": d.status.value,
+                "incomplete_reading": d.incomplete_reading,
                 "association": d.association.value,
                 "fields": {
                     key: [

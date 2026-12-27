@@ -50,7 +50,14 @@ def association_note(kind: str, association: Association) -> str:
 def document_action(kind: str, status: str, missing: list[str], association: str) -> str | None:
     if status == "PROCESSING_FAILED":
         return "Try reading the document again."
-    if status in {"QUEUED", "READING", "RETRY_SCHEDULED", "PENDING", "SAFETY_REVIEW"}:
+    if status in {
+        "QUEUED",
+        "READING",
+        "OCR_READING",
+        "RETRY_SCHEDULED",
+        "PENDING",
+        "SAFETY_REVIEW",
+    }:
         return None
     if status == "NOT_ANALYZED":
         return "Run document analysis to check what the PDF contains."

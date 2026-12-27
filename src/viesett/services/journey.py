@@ -126,7 +126,8 @@ class Board:
         return {
             d.id
             for d in self.data.documents
-            if d.status in {"QUEUED", "READING", "RETRY_SCHEDULED", "PENDING", "EXTRACTING"}
+            if d.status
+            in {"QUEUED", "READING", "OCR_READING", "RETRY_SCHEDULED", "PENDING", "EXTRACTING"}
         }
 
     def trim(self) -> None:

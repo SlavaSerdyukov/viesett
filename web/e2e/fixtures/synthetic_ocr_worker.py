@@ -19,6 +19,7 @@ print(
                     "text": (
                         "Energieprestatiecertificaat\nVEKA\nEPC Residentieel\n"
                         "Adres: Teststraat 42, 9000 Gent\n"
+                        "Certificaatnummer: SYNTHETIC-EPC-2026\n"
                         "Datum van opmaak: 12/01/2026\nGeldig tot: 12/01/2036\nEPC-label: E"
                     ),
                 }

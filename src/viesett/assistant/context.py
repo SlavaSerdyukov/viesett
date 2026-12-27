@@ -311,6 +311,7 @@ async def snapshot(db: AsyncSession, user: UUID, wid: UUID) -> Snapshot:
             gaps.append("information.map_only")
         if doc.status in {
             "READING",
+            "OCR_READING",
             "QUEUED",
             "RETRY_SCHEDULED",
             "PROCESSING_FAILED",

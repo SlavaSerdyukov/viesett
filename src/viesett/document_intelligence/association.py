@@ -63,6 +63,7 @@ def associate(fields: list[ExtractedField], snapshot: PropertySnapshot) -> Assoc
     flood = any(f.key.startswith("document.flood.") for f in fields)
     ambiguous = ambiguous or (flood and len(comparison) > 1)
     matched = sorted(comparison & official_parcels)
+    boxes = {normalize(str(f.value)) for f in fields if f.key.endswith(".box_number")}
     statuses = []
     signals = []
     if comparison and official_parcels:
@@ -89,6 +90,8 @@ def associate(fields: list[ExtractedField], snapshot: PropertySnapshot) -> Assoc
         if parsed is None:
             continue
         street, number, box, postal = parsed
+        if not box and len(boxes) == 1 and address.box_number:
+            box = next(iter(boxes))
         if (street, number, postal) != (
             normalize(address.street_name),
             normalize(address.house_number),
@@ -108,7 +111,9 @@ def associate(fields: list[ExtractedField], snapshot: PropertySnapshot) -> Assoc
             signals.append("exact_address_components")
     # A separately printed bus number must also agree, even if the address line
     # omits it. A parcel match never overrides a conflicting private unit.
-    boxes = {normalize(str(f.value)) for f in fields if f.key.endswith(".box_number")}
+    if len({normalize(str(f.value)) for f in fields if f.key.endswith(".address")}) > 1:
+        statuses.append(AssociationStatus.POSSIBLE_MATCH)
+        signals.append("conflicting_addresses")
     if boxes and boxes != {normalize(address.box_number or "")}:
         statuses.append(AssociationStatus.MISMATCH)
         signals.append("different_explicit_box")

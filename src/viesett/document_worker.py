@@ -17,19 +17,23 @@ from viesett.core.config import Settings
 from viesett.db.intelligence_models import DocumentAnalysis, DocumentProcessingJob
 from viesett.db.models import ObjectDeletionTask, PropertyDocument, PropertyWorkspace, utcnow
 from viesett.db.session import create_engine, session_factory
-from viesett.document_intelligence.ocr import operational_ocr_failure
+from viesett.document_intelligence.ocr import ocr_started, operational_ocr_failure
 from viesett.document_intelligence.pdf import ExtractionFailure
 from viesett.document_intelligence.quality import assess_quality
 from viesett.domain.intelligence import (
     UNREADABLE_PAGE_STATES,
-    AnalyzeRequest,
     ExtractionStatus,
     PageText,
 )
 from viesett.domain.jobs import OPERATIONAL_FAILURES, JobStatus
 from viesett.domain.types import DocumentStatus, WorkspaceStatus
-from viesett.services.document_analysis import PreparedReading, analyze_document, read_source
-from viesett.services.document_jobs import LOG
+from viesett.services.document_analysis import (
+    PreparedReading,
+    analyze_document,
+    read_source,
+    refresh_analysis_results,
+)
+from viesett.services.document_jobs import LOG, job_request
 from viesett.services.ownership import owned_workspace
 from viesett.storage.private import LocalPrivateStorage, PrivateObjectStorage
 
@@ -178,7 +182,25 @@ class DocumentWorker:
 
     async def process(self, job: DocumentProcessingJob) -> None:
         document, owner = await self.load_source(job)
-        request = AnalyzeRequest.model_validate(job.request_data)
+        request = job_request(job)
+
+        async def mark_ocr() -> None:
+            async with self.sessions.begin() as db:
+                updated = await db.scalar(
+                    update(DocumentProcessingJob)
+                    .where(*self.fence(job))
+                    .values(
+                        request_data={
+                            **request.model_dump(mode="json"),
+                            "_ocr_attempt": job.attempt_count,
+                        }
+                    )
+                    .returning(DocumentProcessingJob.id)
+                )
+                if updated is None:
+                    raise JobCancelled
+
+        marker = ocr_started.set(mark_ocr)
         reading: PageText | ExtractionFailure
         try:
             reading = await read_source(document, self.config, self.storage)
@@ -186,6 +208,8 @@ class DocumentWorker:
             if failure.retry and job.attempt_count < MAX_ATTEMPTS:
                 raise
             reading = failure
+        finally:
+            ocr_started.reset(marker)
         interruption = (
             operational_ocr_failure(reading)
             if isinstance(reading, PageText)
@@ -257,6 +281,10 @@ class DocumentWorker:
                 current.status = JobStatus.SUCCEEDED
                 current.completed_at = utcnow()
                 current.failure_code = result.failure_code
+            await db.flush()
+            await refresh_analysis_results(
+                db, owner, job.workspace_id, request.evaluation_date, commit=False
+            )
         pages = reading.pages if isinstance(reading, ExtractionFailure) else reading
         unreadable = (
             sum(page.state in UNREADABLE_PAGE_STATES for page in pages.pages) if pages else 0

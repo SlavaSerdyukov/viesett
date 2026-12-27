@@ -91,7 +91,7 @@ def test_soil_cover_and_ocr_heading_preserve_original_spans(heading: str) -> Non
     )
     for f in fields:
         span = data.pages[f.page - 1].text[f.start : f.end]
-        assert span.strip() and f.parser_version == "soil:2.0.0"
+        assert span.strip() and f.parser_version == "soil:2.1.0"
         if f.value == "QUALIFIED":
             assert f.page == 3 and "niet worden uitgesloten" in span
         if f.value == "TEST-75":
@@ -172,7 +172,7 @@ def test_syndic_columns_zero_and_decisions_are_separate() -> None:
     data = pages(COVER, BUNDLE, DECISIONS)
     assert classify(data).predicted_kind == CO
     fields, metadata = extract_co(data, CO)
-    assert metadata.extractor_version == "syndic:2.0.0"
+    assert metadata.extractor_version == "syndic:2.1.0"
     assert {(f.context, f.value) for f in fields if f.key.endswith("working_capital")} == {
         ("LOT", "0.00"),
         ("BUILDING", "5300.05"),

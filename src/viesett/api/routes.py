@@ -33,6 +33,7 @@ from viesett.domain.schemas import (
 )
 from viesett.domain.types import DocumentKind, DocumentStatus, WorkspaceStatus
 from viesett.services import deletion
+from viesett.services.document_analysis import withheld_documents
 from viesett.services.documents import upload_document
 from viesett.services.drafts import CO_COMPONENT_LABELS, generate_request
 from viesett.services.evidence import list_findings
@@ -204,7 +205,11 @@ async def get_evidence(
     await owned_workspace(db, user, workspace_id)
     query = select(EvidenceItem).where(EvidenceItem.workspace_id == workspace_id)
     if not include_history:
-        query = query.where(EvidenceItem.superseded_at.is_(None))
+        hidden = await withheld_documents(db, workspace_id)
+        query = query.where(
+            EvidenceItem.superseded_at.is_(None),
+            EvidenceItem.document_id.is_(None) | EvidenceItem.document_id.not_in(hidden),
+        )
     return list((await db.scalars(query.order_by(EvidenceItem.created_at, EvidenceItem.id))).all())
 
 

@@ -29,6 +29,8 @@ PROFILES: dict[AnalysisKind, tuple[tuple[str, str], ...]] = {
     ),
     AnalysisKind.EPC: (
         ("document.epc.address", "Property address"),
+        ("document.epc.certificate_id", "Certificate number"),
+        ("document.epc.residential", "Certificate scope"),
         ("document.epc.issue_date", "Issue date"),
         ("document.epc.label", "Energy label"),
     ),
@@ -65,6 +67,16 @@ PROFILES: dict[AnalysisKind, tuple[tuple[str, str], ...]] = {
 }
 
 HINTS = {
+    "residential": r"residenti|bestemming|certificaattype",
+    "label": r"energielabel|EPC.label",
+    "energy_score": r"energiescore|kwh/",
+    "conclusion": r"conclusie|asbestveilig",
+    "conforming": r"conform|conclusion|besluit|resultaat",
+    "inspection_type": r"type|aard van",
+    "inspection_date": r"datum|date du contrôle",
+    "valid_until": r"geldig tot",
+    "p_score": r"perceelscore|p-score",
+    "g_score": r"gebouwenscore|g-score",
     "certificate_id": r"attestnummer|referentie|kenmerk|bodemattestnummer",
     "issue_date": r"datum|afgeleverd|afgifte|uitgereikt",
     "parcel.capakey": r"capakey|perceelnummer",
@@ -85,11 +97,7 @@ HINTS = {
 
 
 def field_coverage(pages: PageText, kind: AnalysisKind, keys: Set[str]) -> dict[str, str] | None:
-    if kind not in {
-        AnalysisKind.SOIL_CERTIFICATE,
-        AnalysisKind.SYNDIC_INFORMATION,
-        AnalysisKind.PROPERTY_INFORMATION,
-    }:
+    if kind not in PROFILES:
         return None
     result = {key: "EXTRACTED" for key in keys}
     text = "\n".join(p.text for p in pages.pages)
@@ -166,7 +174,7 @@ def assess_quality(
         or co_status == "PARTIALLY_PARSED"
         or unreadable_pages
         or kind == AnalysisKind.PROPERTY_INFORMATION
-        or "document.soil.conflict" in keys
+        or any(key.endswith(".conflict") for key in keys)
     ):
         return ExtractionQuality.PARTIAL, missing
     return ExtractionQuality.COMPLETE, []

@@ -126,6 +126,7 @@ def evaluate(context: CrossDocumentContext, input_hash: str = "") -> CoSnapshot:
         if a.status == AssociationStatus.MATCHED
     ]
     future_documents = set()
+    incomplete_match = False
     for doc, association in zip(co_docs, associations, strict=True):
         dates = [
             value
@@ -138,6 +139,13 @@ def evaluate(context: CrossDocumentContext, input_hash: str = "") -> CoSnapshot:
                 matched.remove(doc)
             association.status = AssociationStatus.UNVERIFIED
             association.reason = "Document effective date is after the evaluation date"
+        elif doc.incomplete_reading and doc in matched:
+            # Keep the package open for review. A missing page can qualify a
+            # declaration or change the allocation or scope of a printed sum.
+            matched.remove(doc)
+            incomplete_match = True
+            association.status = AssociationStatus.UNVERIFIED
+            association.reason = "Check unreadable pages before relying on this document"
     enterprises = {
         str(d.value("enterprise_number")) for d in matched if d.value("enterprise_number")
     }
@@ -147,6 +155,7 @@ def evaluate(context: CrossDocumentContext, input_hash: str = "") -> CoSnapshot:
         for doc, association in zip(co_docs, associations, strict=True):
             if (
                 association.status == AssociationStatus.UNVERIFIED
+                and not doc.incomplete_reading
                 and doc.id not in future_documents
                 and not doc.value("address")
                 and str(doc.value("enterprise_number")) in enterprises
@@ -646,7 +655,7 @@ def evaluate(context: CrossDocumentContext, input_hash: str = "") -> CoSnapshot:
             ),
         )
     )
-    if matched:
+    if matched or incomplete_match:
         for component in completeness:
             if component.status in {
                 PackageStatus.MISSING,
@@ -823,9 +832,9 @@ def evaluate(context: CrossDocumentContext, input_hash: str = "") -> CoSnapshot:
         identity_revision=context.property.identity_revision,
         input_hash=input_hash,
         co_ownership_status="NOT_ESTABLISHED"
-        if not matched
+        if not matched and not incomplete_match
         else "REVIEW"
-        if len(enterprises) > 1
+        if not matched or len(enterprises) > 1
         else "DOCUMENTED",
         identity=identity,
         associations=associations,

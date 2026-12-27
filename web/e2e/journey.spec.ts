@@ -46,11 +46,11 @@ test("scan upload survives reload and finishes in the worker @desktop @backgroun
     (await (await intake).json()).documents[0].job_status,
   );
   await expect(
-    page.getByText("Reading document", { exact: true }),
+    page.getByText("Reading scanned pages with OCR", { exact: true }),
   ).toBeVisible();
   await page.reload();
   await expect(
-    page.getByText("Reading document", { exact: true }),
+    page.getByText("Reading scanned pages with OCR", { exact: true }),
   ).toBeVisible();
   await expect(page.getByText("Analyzed", { exact: true })).toBeVisible({
     timeout: 15_000,

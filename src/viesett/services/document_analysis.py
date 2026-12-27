@@ -12,7 +12,11 @@ from sqlalchemy import delete, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from viesett.core.config import Settings
-from viesett.db.intelligence_models import DocumentAnalysis, DocumentTextArtifact
+from viesett.db.intelligence_models import (
+    DocumentAnalysis,
+    DocumentProcessingJob,
+    DocumentTextArtifact,
+)
 from viesett.db.models import EvidenceItem, ObjectDeletionTask, PropertyDocument, utcnow
 from viesett.document_intelligence.association import associate
 from viesett.document_intelligence.classification import (
@@ -31,6 +35,7 @@ from viesett.document_intelligence.ocr import (
 from viesett.document_intelligence.pdf import ExtractionFailure
 from viesett.document_intelligence.quality import field_coverage
 from viesett.domain.intelligence import (
+    UNREADABLE_PAGE_STATES,
     AnalysisKind,
     AnalysisOut,
     AnalysisReport,
@@ -40,7 +45,7 @@ from viesett.domain.intelligence import (
     ExtractionStatus,
     PageText,
 )
-from viesett.domain.jobs import OPERATIONAL_FAILURES
+from viesett.domain.jobs import ACTIVE_JOB_STATES, OPERATIONAL_FAILURES, JobStatus
 from viesett.domain.schemas import EvidenceCreate, SourceLocator, TypedValue
 from viesett.domain.types import (
     Authority,
@@ -114,9 +119,20 @@ async def analysis_report(
     rows = await analyses(db, workspace_id, document_id)
     if not rows:
         raise HTTPException(404, "Not found")
+    if rows[0].status == ExtractionStatus.READY and document_id in await withheld_documents(
+        db, workspace_id
+    ):
+        raise HTTPException(409, "This document has no current published analysis")
     return AnalysisReport(
         current=AnalysisOut.model_validate(rows[0]),
         history=[AnalysisOut.model_validate(row) for row in rows[1:]] if history else [],
+    )
+
+
+def unreadable_page_count(run: DocumentAnalysis) -> int:
+    return sum(
+        isinstance(page, dict) and page.get("state") in UNREADABLE_PAGE_STATES
+        for page in run.page_readability or []
     )
 
 
@@ -126,6 +142,68 @@ def analysis_outdated(run: DocumentAnalysis) -> bool:
         or run.automated_classification.get("classifier_version") != CLASSIFIER_VERSION
         or run.processing_version != PROCESSING_VERSION
     )
+
+
+async def withheld_documents(db: AsyncSession, workspace_id: UUID) -> set[UUID]:
+    """Keep earlier successful rows for retry/history without using them as current facts."""
+    D, A, J = PropertyDocument, DocumentAnalysis, DocumentProcessingJob
+    rows = await db.execute(
+        select(
+            D.id,
+            D.sha256,
+            D.supersedes_document_id,
+            D.status,
+            J.status,
+            A.status,
+            A.parser_version,
+            A.effective_classification,
+            A.processing_version,
+            A.automated_classification,
+            A.source_sha256,
+            A.created_at,
+            J.created_at,
+        )
+        .outerjoin(A, (A.workspace_id == D.workspace_id) & (A.document_id == D.id))
+        .outerjoin(J, (J.workspace_id == D.workspace_id) & (J.document_id == D.id))
+        .where(D.workspace_id == workspace_id)
+        .distinct(D.id)
+        .order_by(D.id, A.generation.desc())
+    )
+    hidden: set[UUID] = set()
+    for (
+        did,
+        digest,
+        replaced,
+        status,
+        job,
+        analysis,
+        parser,
+        kind,
+        processing,
+        prediction,
+        source,
+        created,
+        queued,
+    ) in rows:
+        if replaced and status == DocumentStatus.READY:
+            hidden.add(replaced)
+        if (
+            status != DocumentStatus.READY
+            or job in ACTIVE_JOB_STATES
+            or (job == JobStatus.FAILED_TERMINAL and created and created < queued)
+            or (
+                analysis
+                and (
+                    analysis != ExtractionStatus.READY
+                    or source != digest
+                    or parser != VERSIONS[kind]
+                    or processing != PROCESSING_VERSION
+                    or prediction.get("classifier_version") != CLASSIFIER_VERSION
+                )
+            )
+        ):
+            hidden.add(did)
+    return hidden
 
 
 def analysis_operational_reason(run: DocumentAnalysis) -> str | None:
@@ -334,6 +412,9 @@ async def analyze_document(
                         start_offset=field.start,
                         end_offset=field.end,
                         parser_version=field.parser_version,
+                        analysis_generation=run.generation,
+                        extraction_method="OCR_TEXT" if ocr else "NATIVE_TEXT",
+                        observation_group=field.group,
                         ocr_engine=ocr.engine if ocr else None,
                         ocr_engine_version=ocr.version if ocr else None,
                         effective_date=field.effective_date,
@@ -381,7 +462,7 @@ async def analyze_document(
         # The durable reservation handles failed writes/cleanup without logging.
     run.completed_at = utcnow()
     await db.flush()
-    await refresh_analysis_results(
-        db, user, workspace_id, request.evaluation_date, commit=prepared is None
-    )
+    # A worker publishes only after setting the job outcome in the same transaction.
+    if prepared is None:
+        await refresh_analysis_results(db, user, workspace_id, request.evaluation_date, commit=True)
     return AnalysisOut.model_validate(run)

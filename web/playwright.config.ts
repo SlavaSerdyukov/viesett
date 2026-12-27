@@ -38,12 +38,12 @@ export default defineConfig({
     {
       name: "firefox",
       use: { ...devices["Desktop Firefox"] },
-      grep: /address →/,
+      grep: /address →|@reliability/,
     },
     {
       name: "webkit",
       use: { ...devices["Desktop Safari"] },
-      grep: /address →/,
+      grep: /address →|@reliability/,
     },
   ],
   webServer: [

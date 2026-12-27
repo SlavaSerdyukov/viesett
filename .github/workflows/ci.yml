@@ -110,7 +110,8 @@ jobs:
       - run: npx playwright install --with-deps chromium firefox webkit
         working-directory: web
       # Use separate app processes so the groups do not share the session limiter.
-      - run: npm --prefix web run e2e -- --project desktop --project tablet --project mobile --grep-invert '@background-ocr|@assistant|@context-review|@purchase'
+      - run: npm --prefix web run e2e -- --project desktop --project tablet --project mobile --grep-invert '@background-ocr|@assistant|@context-review|@purchase|@reliability'
+      - run: npm --prefix web run e2e -- --project desktop --project mobile --grep @reliability
       - run: npm --prefix web run e2e -- --project desktop --project tablet --project mobile --grep @purchase
         env:
           VIESETT_ASSISTANT_PROVIDER: disabled

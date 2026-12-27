@@ -68,6 +68,9 @@ class SourceLocator(Schema):
     start_offset: int | None = Field(default=None, ge=0)
     end_offset: int | None = Field(default=None, gt=0)
     parser_version: str | None = Field(default=None, max_length=80)
+    analysis_generation: int | None = Field(default=None, ge=1)
+    extraction_method: Literal["NATIVE_TEXT", "OCR_TEXT"] | None = None
+    observation_group: str | None = Field(default=None, max_length=80)
     ocr_engine: str | None = Field(default=None, max_length=80)
     ocr_engine_version: str | None = Field(default=None, max_length=100)
     effective_date: date | None = None

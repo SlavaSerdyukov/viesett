@@ -181,7 +181,7 @@ async def test_queued_correction_publishes_only_current_generation(
         == corrected["effective_classification"]
         == "SYNDIC_INFORMATION"
     )
-    assert corrected["parser_version"] == "syndic:2.0.0" and corrected["correction_recorded"]
+    assert corrected["parser_version"] == "syndic:2.1.0" and corrected["correction_recorded"]
     assert corrected["field_coverage"]["document.co.working_capital"] == "EXTRACTED"
     assert (await client.post(path, json=body)).json()["id"] == corrected["id"]
     assert not await worker.run_once()

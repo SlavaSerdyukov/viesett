@@ -7,8 +7,8 @@ from typing import Literal
 from viesett.document_intelligence.association import address_parts
 from viesett.domain.intelligence import PageText, TextPage
 
-FLOOD_TITLE = r"(?im)^[ \t]*overstromingsrapport[ \t]+(\d{2}[./-]\d{2}[./-]\d{4})[ \t]*$"
-FLOOD_SECTION = r"(?im)^[ \t]*identificatie perceel en gebouwen[ \t]*$"
+FLOOD_TITLE = r"(?im)^[ \t]*overstromingsrapport\s+(\d{2}[./-]\d{2}[./-]\d{4})[ \t]*$"
+FLOOD_SECTION = r"(?im)^[ \t]*identificatie perceel\s+en gebouwen[ \t]*$"
 FLOOD_P_LABEL = r"(?im)^[ \t]*perceelscore[ \t]*(?:\(P-score\)|of[ \t]+P-score)"
 FLOOD_G_LABEL = r"(?im)^[ \t]*gebouwenscore[ \t]*(?:\(G-score\)|of[ \t]+G-score)"
 WATERINFO_MARKER = r"(?i)\b(waterinfo\.(?:vlaanderen\.)?be)(?![.\w-])"
@@ -36,6 +36,10 @@ def report_fields(page: TextPage, emit: EmitField, parse_date: DATE_FORMAT) -> N
         return
     if day := parse_date(title[1]):
         _emit(emit, page, "issue_date", title, day, "date")
+    # Work on an original prefix so every offset still targets the source page.
+    body = re.split(r"(?im)^[ \t]*(?:legende|legenda|toelichting)\b", page.text, maxsplit=1)[0]
+    multiple = len({v.upper().replace("-", "/") for v in re.findall(CAPAKEY, body, re.I)}) > 1
+    buildings = re.findall(r"(?im)^[ \t]*gebouw[ \t]+\d+\b", body)
     labels = {
         "p_score": FLOOD_P_LABEL + r"[ \t]*:?[ \t]*([A-D])[ \t]*$",
         "g_score": FLOOD_G_LABEL + r"[ \t]*:?[ \t]*([A-D])[ \t]*$",
@@ -51,7 +55,11 @@ def report_fields(page: TextPage, emit: EmitField, parse_date: DATE_FORMAT) -> N
         ),
     }
     for key, pattern in labels.items():
-        for match in re.finditer(pattern, page.text):
+        if key in {"p_score", "g_score"} and (
+            multiple or (key == "g_score" and len(buildings) > 1)
+        ):
+            continue
+        for match in re.finditer(pattern, body):
             value = match[1]
             if key == "parcel.capakey":
                 value = value.upper().replace("-", "/")
@@ -64,11 +72,9 @@ def report_fields(page: TextPage, emit: EmitField, parse_date: DATE_FORMAT) -> N
         "flood_risk_zone": "ligging in een risicozone voor overstromingen",
     }
     for key, label in classifications.items():
-        for match in re.finditer(
-            rf"(?im)^[ \t]*{label}[ \t]*:?[ \t]*(ja|nee|neen)[ \t]*$", page.text
-        ):
+        for match in re.finditer(rf"(?im)^[ \t]*{label}[ \t]*:?[ \t]*(ja|nee|neen)[ \t]*$", body):
             _emit(emit, page, key, match, match[1].casefold() == "ja", "boolean")
-    for match in re.finditer(r"(?im)^[ \t]*Adres[ \t]*:[ \t]*([^\n]{1,200})$", page.text):
+    for match in re.finditer(r"(?im)^[ \t]*Adres[ \t]*:[ \t]*([^\n]{1,200})$", body):
         _emit_address(page, emit, match)
 
 
@@ -138,7 +144,7 @@ def electrical_layout(page: TextPage, emit: EmitField, parse_date: DATE_FORMAT) 
         r"(?:de (?:elektrische )?installatie is[ \t]+((?:niet[ -])?conform)"
         r"[ \t]+(?:met|aan)?[ \t]*(?:de voorschriften van (?:het AREI|Boek[ \t]+1)"
         r"|het AREI)|l['’]installation électrique[ \t]+(n['’]est pas conforme|est conforme)"
-        r"[ \t]+(?:aux prescriptions du RGIE|au RGIE))(?=[ \t.,;]|$)",
+        r"[ \t]+(?:aux prescriptions du RGIE|au RGIE))[ \t]*\.?[ \t]*$",
         page.text,
     ):
         index = 1 if match[1] else 2

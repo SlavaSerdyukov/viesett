@@ -1,12 +1,51 @@
 # Document compatibility and local corpus evaluation
 
+## M11 procedure
+
+See the [audit](../document-intelligence/m11-coverage.md), [results by stratum](../document-intelligence/m11-measurements.md), [method and limits](../implementation-report-m11.md) and [combined operator run](m10-m11-acceptance.md). M11 used fictional data only. Earlier authorizations do not carry over.
+
+Use a private working copy with an ignored `.local/` directory and restrict it to the operator. Run from the repository root with the frozen development and OCR groups, an installed local nld+fra tessdata directory and no external processing. Use an empty evaluation directory for each non-synthetic run. Never give the synthetic generator a real source path. It writes only reserved project-local synthetic directories and replaces generated files there.
+
+### Repeat the fictional evaluation
+
+The following assumes an activated locked environment and `VIESETT_OCR_TESSDATA_PATH` already set to the absolute path of the approved local language files. If necessary use `uv sync --frozen --offline --group ocr` with a populated cache. Run the portable smoke first. The additional development control uses a locally installed font with French glyphs. Set `M11_FONT` to its absolute path. The original run used the macOS Supplemental Arial.ttf file. Record any substitution.
+
+```sh
+set -e
+umask 077
+export PYTHONPATH=src:. VIESETT_ENVIRONMENT=test VIESETT_OCR_PORTABLE=true
+python scripts/verify_portable_ocr.py
+python -m tests.m11_corpus
+python -m tests.m11_corpus --font "${M11_FONT:?supply the path to a local French-capable font}"
+run=.local/m11
+python -m viesett.tools.evaluate_corpus --root "$run/synthetic-regression" \
+  --manifest-sha256 3fa7822f8f5e28c745b66bddfe440a85dc38a2e6d56b5094e2db98d6761df698 > "$run/after.json"
+python -m viesett.tools.evaluate_corpus --root "$run/synthetic-development" > "$run/control-after.json"
+shasum -a 256 -c docs/document-intelligence/m11-holdout.sha256
+python -m viesett.tools.evaluate_corpus --root "$run/synthetic-holdout" \
+  --manifest-sha256 "$(cut -d' ' -f1 docs/document-intelligence/m11-holdout.sha256)" > "$run/holdout.json"
+```
+
+For native-only tests use `python -m tests.m11_corpus --native-only` in a separate working copy. It generates 49 regression cases and replaces the full regression manifest. It cannot reproduce the pinned scan comparison. Check byte differences before any new run. Do not silently replace a holdout pin. Once results influence changes, move those documents to regression and use a freshly annotated, independently pinned holdout.
+
+For the archived reference create an empty `.local/m11/baseline/` and extract `git archive 734c20b` there. Copy in only the M11 evaluator at `src/viesett/tools/evaluate_corpus.py` for measurement. Omit the single `incomplete_reading=` argument to DocumentInput in that isolated copy because M10 lacks the field. Copy the two synthetic regression and development directories byte-for-byte under the archive's own `.local/m11/`. Repeat the two corresponding evaluator commands with `PYTHONPATH=.local/m11/baseline/src:.`, pointing `--root` at each archived copy. Save their output as `.local/m11/before.json` and `.local/m11/control-before.json` in the main project. Restore `PYTHONPATH=src:.` and run `python scripts/m11_metrics.py` to render comparative Markdown. The script expects complete fictional runs in manifest order. Never feed personal data to the summary script.
+
+### Review a separate sample
+
+1. Define the purpose, date, approving person, local OCR and downstream permissions, storage, access and cleanup deadline before acquiring material. Keep a private ledger of sample provenance and rights. Review license, redistribution, embedded examples and personal data for each public template. A public URL alone is insufficient. For real PDFs obtain explicit permission covering this run and its exact scope. Keep any unrelated, quarantined or unreviewed content out.
+2. Keep one material and one split per manifest. Use `PUBLIC_TEMPLATE` with `--public-reuse-reviewed` or `AUTHORIZED_REAL` with `--authorized`. Neither flag substitutes for the other. Use `--root .local/evaluation-corpus/<opaque-run>`. Distinguish DEVELOPMENT, REGRESSION and HOLDOUT with `split`. For a holdout, fix the manifest, each document's `sha256` and any `snapshot_sha256` before evaluation. Independently record the manifest digest and supply `--manifest-sha256`. Keep private digests out of Git.
+3. Before reading outputs, label the source pages, exact typed values and relevant dimensions. The optional `source` substring tests the span. Use `group`, `section`, `context`, `currency` and `effective_date` where relevant. Include forbidden keys, competing titles, unknowns and negative checks. Avoid sensitive values. Supply a separately permitted property snapshot for `expected_association`, `expected_presence` and `expected_findings`. Boolean expectations mean a PRESENT requirement or an emitted finding code for that one file. No transaction facts are supplied. Score missing readings and exclusions separately. Confirm actual page and scope manually and check multi-document outcomes in the authorized application.
+4. Report only approved aggregates by material, family, language and extraction path. Record selection bias, exclusions, failed reads and unknowns. Keep per-file outputs private. After review, remove the run's PDF copies, annotations, snapshots, working directories, downloads, temporary exports and any local retained outputs due for erasure. Purge application copies through the owner deletion flow, including derived objects. Verify deletion and follow approved backup retention. For the fictional run stop its test processes first, then discard only the task-owned `.local/m11/` tree when results are no longer needed. Preserve shared OCR assets, unrelated data and any separately required records.
+
+## Original harness and manifest
+
 M7 evaluated four authorized PDFs and observed one unreadable text layer. M7.1 reevaluated the same PDFs with [page-aware local OCR](../document-intelligence/ocr-production.md). See the [M7.1 report](../implementation-report-m7-1.md) for counts and remaining compatibility limits.
 
 M8 extends bounded reading of the residential EPC cover and Waterinfo parcel references. The buyer dossier distinguishes document readings, findings and transaction applicability. Its portable print view uses document names and page references. The source PDFs stay in private storage and can be shared separately by the buyer. See the [M8 source review](../rules/source-review-2026-12-08-m8.md).
 
 Keep documents and manifests under the gitignored `.local/evaluation-corpus/` (or another subdirectory of repository `.local/`). The evaluator has no account/database/provider client and never uploads files. It uses the existing bounded isolated PDF parser/classifier/extractors; transient page text is not written to reports/logs. Inputs must be entitled/authorized, locally vetted material as described in [the evaluation guide](evaluation-guide.md). This tool is not a replacement for production upload safety.
 
-`manifest.json` example, containing only local opaque IDs and expected field **names**, never expected personal values:
+This fictional `manifest.json` example includes an opaque ID, expected field names and a non-personal label.
 
 ```json
 {

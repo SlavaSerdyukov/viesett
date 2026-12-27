@@ -33,6 +33,7 @@ class DocumentInput:
     association: AssociationStatus
     fields: dict[str, tuple[Fact, ...]]
     evidence_ids: tuple[UUID, ...] = ()
+    incomplete_reading: bool = False
 
     def one(self, key: str) -> Fact | None:
         facts = self.fields.get(key, ())
@@ -180,6 +181,8 @@ def evaluate(context: RuleContext) -> RuleResult:
         presence = Presence.MISSING
         valid = []
         for doc in usable:
+            if doc.fields.get("conflict") or doc.incomplete_reading:
+                continue
             if variant and doc.one("variant") is None:
                 continue
             expiry = doc.one("valid_until")
@@ -195,17 +198,32 @@ def evaluate(context: RuleContext) -> RuleResult:
                 and date.fromisoformat(str(issued.value)) < date(2019, 1, 1)
             ):
                 continue
-            if kind == AnalysisKind.EPC and doc.one("label") is None:
+            if kind == AnalysisKind.EPC and (
+                not issued
+                or not doc.one("label")
+                or not doc.one("certificate_id")
+                or not (scope_epc := doc.one("residential"))
+                or scope_epc.value is not True
+            ):
                 continue
-            if kind == AnalysisKind.ASBESTOS_CERTIFICATE and doc.one("conclusion") is None:
+            if kind == AnalysisKind.ASBESTOS_CERTIFICATE and (
+                not issued or not doc.one("certificate_id") or not doc.one("conclusion")
+            ):
                 continue
-            if kind == AnalysisKind.ELECTRICAL_INSPECTION and doc.one("conforming") is None:
+            if kind == AnalysisKind.ELECTRICAL_INSPECTION and (
+                not doc.one("conforming")
+                or not (inspected := doc.one("inspection_date"))
+                or date.fromisoformat(str(inspected.value)) > when
+                or not doc.one("inspection_type")
+            ):
                 continue
             if kind == AnalysisKind.SOIL_CERTIFICATE:
                 # Parcel identity alone also occurs on unrelated map extracts.
                 scope = doc.one("scope")
                 if (
-                    doc.fields.get("conflict")
+                    not context.parcels
+                    or not issued
+                    or not doc.one("certificate_id")
                     or not doc.fields.get("parcel.capakey")
                     or not any(
                         doc.one(key) for key in ("gir_recorded", "risk_ground", "conclusion_status")
@@ -286,7 +304,10 @@ def evaluate(context: RuleContext) -> RuleResult:
     residential = context.value("property.residential")
     if residential is None:
         declarations = [
-            f for d in active if d.kind == AnalysisKind.EPC if (f := d.one("residential"))
+            f
+            for d in active
+            if d.kind == AnalysisKind.EPC and not d.fields.get("conflict")
+            if (f := d.one("residential")) and f.value is True
         ]
         if len({str(f.value) for f in declarations}) == 1 and declarations:
             residential = declarations[0].value
@@ -429,7 +450,13 @@ def evaluate(context: RuleContext) -> RuleResult:
         ),
     )
 
-    epcs = [d for d in active if d.kind == AnalysisKind.EPC]
+    epcs = [
+        d
+        for d in active
+        if d.kind == AnalysisKind.EPC
+        and not d.fields.get("conflict")
+        and not ((use := d.one("residential")) and use.value is False)
+    ]
     labels = {str(f.value) for d in epcs if (f := d.one("label"))}
     if labels & {"E", "F"}:
         details = "Residential use at the qualifying transfer and exceptions must be verified."
@@ -466,6 +493,16 @@ def evaluate(context: RuleContext) -> RuleResult:
                     "deed/right-establishment date, exceptions or an inherited "
                     "remaining period are not established."
                 )
+        if transfer is True and any(
+            d.incomplete_reading
+            or not (printed := d.one("issue_date"))
+            or not d.one("certificate_id")
+            or not d.one("residential")
+            or not date(2019, 1, 1) <= date.fromisoformat(str(printed.value)) <= when
+            for d in epcs
+        ):
+            severity = Severity.REVIEW
+            details = "Confirm the current residential certificate before applying an obligation."
         if len(labels) > 1:
             severity = Severity.REVIEW
             details = "Conflicting EPC labels require review before applying an obligation."

@@ -380,6 +380,7 @@ def suggestions(
         if not doc.can_view or doc.status in {
             "QUEUED",
             "READING",
+            "OCR_READING",
             "RETRY_SCHEDULED",
             "PENDING",
             "EXTRACTING",

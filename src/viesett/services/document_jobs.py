@@ -20,6 +20,13 @@ from viesett.services.ownership import owned_document, owned_workspace
 LOG = logging.getLogger("viesett.processing")
 
 
+def job_request(job: DocumentProcessingJob) -> AnalyzeRequest:
+    # Internal attempt marker is excluded from user input and reused request data.
+    return AnalyzeRequest.model_validate(
+        {k: v for k, v in job.request_data.items() if k != "_ocr_attempt"}
+    )
+
+
 async def enqueue(
     db: AsyncSession,
     user: UUID,
@@ -42,7 +49,7 @@ async def enqueue(
         .with_for_update()
     )
     if current and current.status in ACTIVE_JOB_STATES:
-        previous = AnalyzeRequest.model_validate(current.request_data)
+        previous = job_request(current)
         if (request.manual_kind is not None and request.manual_kind != previous.manual_kind) or (
             request.evaluation_date is not None
             and request.evaluation_date != previous.evaluation_date

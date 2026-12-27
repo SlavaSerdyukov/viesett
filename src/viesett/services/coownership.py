@@ -29,6 +29,7 @@ from viesett.domain.coownership import (
 from viesett.domain.intelligence import ExtractedField, ExtractionStatus
 from viesett.domain.schemas import FindingCreate, FindingProvenance
 from viesett.domain.types import Authority, DocumentStatus
+from viesett.services.document_analysis import unreadable_page_count, withheld_documents
 from viesett.services.due_diligence import current_evaluation_date
 from viesett.services.evidence import record_finding
 from viesett.services.ownership import owned_workspace
@@ -60,7 +61,7 @@ async def refresh_coownership(
             )
         ).all()
     )
-    superseded = {d.supersedes_document_id for d in sources if d.supersedes_document_id}
+    superseded = await withheld_documents(db, workspace_id)
     runs = list(
         (
             await db.scalars(
@@ -93,12 +94,19 @@ async def refresh_coownership(
         for raw, eid in zip(run.fields, run.evidence_ids, strict=True):
             evidence = current_evidence.get(eid)
             if evidence is None or evidence.document_id != source.id:
-                continue
+                break
             field = ExtractedField.model_validate(raw)
             # Only persisted normalized observations from this analysis, not hints.
-            if evidence.typed_value.get("value") != field.value:
-                continue
+            if (
+                evidence.typed_value.get("value") != field.value
+                or evidence.key != field.key
+                or evidence.source_locator.get("page") != field.page
+                or evidence.source_locator.get("analysis_generation") != run.generation
+            ):
+                break
             fields.append(Fact(field, evidence.id))
+        if len(fields) != len(run.fields):
+            continue
         documents.append(
             Document(
                 source.id,
@@ -108,6 +116,7 @@ async def refresh_coownership(
                 if run.co_metadata
                 else "PARSED",
                 source.sha256,
+                incomplete_reading=unreadable_page_count(run) > 0,
             )
         )
     payload: dict[str, JsonValue] = {
@@ -133,6 +142,7 @@ async def refresh_coownership(
                 "id": str(d.id),
                 "kind": d.kind.value,
                 "parse_status": d.parse_status,
+                "incomplete_reading": d.incomplete_reading,
                 "sha256": d.source_sha256,
                 "fields": [
                     {"field": f.field.model_dump(mode="json"), "evidence_id": str(f.evidence_id)}
