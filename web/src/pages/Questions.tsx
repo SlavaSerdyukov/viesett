@@ -49,7 +49,11 @@ export function Questions({ data }: { data: Dossier }) {
                 {data.questions
                   .filter((q) => q.target_role === role)
                   .map((q) => (
-                    <article className="panel question" key={q.key}>
+                    <article
+                      className="panel question"
+                      key={q.key}
+                      id={`question-${q.key}`}
+                    >
                       <h3>
                         {language === "nl" && q.question_text_nl
                           ? q.question_text_nl

@@ -48,6 +48,7 @@ from viesett.services.coownership import refresh_if_present
 from viesett.services.document_analysis import analysis_operational_reason, analysis_outdated
 from viesett.services.due_diligence import refresh_due_diligence
 from viesett.services.evidence import list_findings
+from viesett.services.journey import board, get_edits
 from viesett.services.ownership import owned_workspace
 from viesett.services.property_snapshot import snapshot
 from viesett.services.source_presentation import present_citation
@@ -697,5 +698,7 @@ async def dossier(
         ),
     )
     if not keep_lock:
+        if await get_edits(db, workspace_id) is not None:
+            await board(db, result)
         await db.commit()
     return result

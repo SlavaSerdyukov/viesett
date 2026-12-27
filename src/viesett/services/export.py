@@ -9,6 +9,7 @@ from viesett.core.config import Settings
 from viesett.db.assistant_models import BuyerConversation
 from viesett.db.coownership_models import CoOwnershipEvaluation
 from viesett.db.intelligence_models import DocumentAnalysis, DueDiligenceEvaluation
+from viesett.db.journey import BuyerWorkflow
 from viesett.db.models import (
     Account,
     DocumentRequestDraft,
@@ -28,6 +29,7 @@ from viesett.domain.schemas import (
     ExportOut,
 )
 from viesett.domain.types import DocumentStatus
+from viesett.domain.workflow import WorkflowExport
 from viesett.services.evidence import list_findings
 from viesett.services.policies import acknowledgements
 from viesett.services.property_snapshot import resolution_out, snapshot
@@ -71,6 +73,12 @@ async def export_user(db: AsyncSession, user_id: UUID, config: Settings) -> Expo
         )
     ).all()
     return ExportOut(
+        buyer_workflows=[
+            WorkflowExport.model_validate(row)
+            for row in await db.scalars(
+                select(BuyerWorkflow).where(BuyerWorkflow.workspace_id.in_(ids))
+            )
+        ],
         assistant_conversations=[
             conversation(chat)
             for chat in await db.scalars(

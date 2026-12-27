@@ -21,6 +21,7 @@ from viesett.domain.types import (
     SourceType,
     WorkspaceStatus,
 )
+from viesett.domain.workflow import WorkflowExport
 
 
 class WorkspaceCreate(Schema):
@@ -236,6 +237,7 @@ class AccountOut(Schema):
 
 
 class ExportOut(Schema):
+    buyer_workflows: list[WorkflowExport] = Field(default_factory=list)
     assistant_conversations: list[Conversation] = Field(default_factory=list)
     account: AccountOut
     policy_acknowledgements: list[AcknowledgementOut]

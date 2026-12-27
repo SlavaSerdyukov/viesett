@@ -1614,6 +1614,7 @@ dialog label {
     scroll-behavior: auto !important;
   }
 }
+:is(.citations, .citation-item) .printed-document-reference,
 .printed-document-reference {
   display: none;
 }
@@ -1624,6 +1625,7 @@ dialog label {
   .print-dossier .question-language {
     display: none !important;
   }
+  :is(.citations, .citation-item) .printed-document-reference,
   .printed-document-reference {
     display: inline;
   }

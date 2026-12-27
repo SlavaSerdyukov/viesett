@@ -9,6 +9,7 @@ from viesett.db import assistant_models as assistant_models
 from viesett.db import beta_models as beta_models
 from viesett.db import coownership_models as coownership_models
 from viesett.db import intelligence_models as intelligence_models
+from viesett.db import journey as journey
 from viesett.db import product_models as product_models
 from viesett.db import property_models as property_models
 from viesett.db.models import Base

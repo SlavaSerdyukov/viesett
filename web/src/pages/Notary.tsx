@@ -1,4 +1,5 @@
 import { Brand, Citations } from "../components";
+import { HandoffSelection } from "../HandoffSelection";
 import { SourceAppendix } from "../SourceCitations";
 import { PrintActions, PrintDisclaimer } from "../PrintActions";
 import { associationLabel, date, label, money } from "../copy";
@@ -14,7 +15,13 @@ import {
 import { sourcesForEvidence } from "../sources";
 import type { DossierSnapshotResponse as Dossier } from "../contracts";
 
-export function NotaryHandoff({ data }: { data: Dossier }) {
+export function NotaryHandoff({
+  data,
+  nl = false,
+}: {
+  data: Dossier;
+  nl?: boolean;
+}) {
   const matters = importantFindings(data),
     questions = notaryQuestions(data);
   const missing = missingInformation(data);
@@ -389,6 +396,11 @@ export function NotaryHandoff({ data }: { data: Dossier }) {
           </p>
         )}
       </section>
+      <HandoffSelection
+        key={data.workspace.id + data.last_updated}
+        wid={data.workspace.id}
+        nl={nl}
+      />
       <SourceAppendix data={data} sources={handoffSources(data)} />
       <PrintDisclaimer />
     </main>

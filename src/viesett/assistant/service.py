@@ -25,6 +25,7 @@ from viesett.assistant.contracts import (
 )
 from viesett.assistant.excerpts import extract
 from viesett.assistant.grounding import DATES, MONEY
+from viesett.assistant.journey import workflow_answer, workflow_intent
 from viesett.assistant.narrative import (
     ContextProvider,
     ContextualOpenAI,
@@ -47,6 +48,7 @@ from viesett.assistant.provider import (
 from viesett.core.config import Settings
 from viesett.db.assistant_models import AssistantUsage, BuyerConversation
 from viesett.db.models import PolicyVersion, Processor, UserPolicyAcknowledgement, utcnow
+from viesett.services.journey import board, tracking_version
 from viesett.services.ownership import owned_workspace
 from viesett.storage.private import PrivateObjectStorage
 
@@ -149,7 +151,9 @@ def info(row: BuyerConversation) -> ConversationInfo:
     )
 
 
-def conversation(row: BuyerConversation, revision: str | None = None) -> Conversation:
+def conversation(
+    row: BuyerConversation, revision: str | None = None, workflow_version: str = ""
+) -> Conversation:
     return Conversation(
         **info(row).model_dump(),
         workspace_id=row.workspace_id,
@@ -159,7 +163,10 @@ def conversation(row: BuyerConversation, revision: str | None = None) -> Convers
                     "question": turn["question"],
                     "answer": turn["answer"],
                     "created_at": turn["created_at"],
-                    "stale": revision != turn["revision"],
+                    "stale": revision != turn["revision"]
+                    or (
+                        "workflow_version" in turn and workflow_version != turn["workflow_version"]
+                    ),
                 }
             )
             for turn in row.turns
@@ -303,6 +310,8 @@ async def reviewed(
     storage: PrivateObjectStorage | None,
     confirmation: str | None,
 ) -> tuple[Prepared, UUID, str]:
+    if workflow_intent(request.question):
+        raise HTTPException(422 if confirmation is None else 409, "Use a local answer")
     if request.gate.mode != "contextual":
         raise HTTPException(409, "Contextual processing unavailable")
     now = int(time.time())
@@ -469,14 +478,18 @@ async def ask(
     nonce = None
     if data.confirmation is not None:
         prepared, nonce, _ = await reviewed(db, user, request, config, storage, data.confirmation)
-    if prepared or gate.mode == "openai":
+    workflow = workflow_intent(request.question)
+    if not workflow and (prepared or gate.mode == "openai"):
         await acknowledged(db, user, gate, data)
     simulated = gate.mode == "simulated"
     local = gate.mode in {"deterministic", "contextual"}
     plan = local_plan(brief)
     answer = render(view, selection, plan, simulated=simulated)
     answer.origin = "simulation" if simulated else "local"
-    if gate.mode == "ollama":
+    if workflow:
+        journey = await board(db, view.data)
+        answer = workflow_answer(journey.view(), view.data, workflow, brief.language)
+    elif gate.mode == "ollama":
         routing = route(view, request.question, brief.language, request.history, config)
         selection = routing.selection
         outcome: Literal["local", "local_plan", "local_plan_mock", "local_fallback"] = "local"
@@ -593,9 +606,10 @@ async def ask(
     if len(answer.model_dump_json().encode()) > config.assistant_output_bytes:
         raise HTTPException(422, "Narrow the question")
     row.updated_at = utcnow()
-    focus = brief.topics
-    if not focus and brief.intent == "priority" and brief.observations:
+    focus = [] if workflow else brief.topics
+    if not workflow and not focus and brief.intent == "priority" and brief.observations:
         focus = [brief.observations[0].field.split(".")[0]]
+    version = await tracking_version(db, wid)
     row.turns = [
         *row.turns,
         {
@@ -603,9 +617,10 @@ async def ask(
             "answer": answer.model_dump(mode="json"),
             "created_at": row.updated_at.isoformat(),
             "revision": view.revision,
+            **({"workflow_version": version} if workflow else {}),
             "topic": "+".join(focus),
         },
     ]
-    response = conversation(row, view.revision)
+    response = conversation(row, view.revision, version)
     await db.commit()
     return response

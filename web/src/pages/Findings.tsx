@@ -44,7 +44,7 @@ export function FindingCard({
   wid: string;
 }) {
   return (
-    <article className="panel finding-card">
+    <article className="panel finding-card" id={`finding-${finding.id}`}>
       <div className="finding-top">
         <Badge status={finding.severity} />
         <span className="small muted">

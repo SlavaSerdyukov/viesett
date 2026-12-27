@@ -25,6 +25,7 @@ from viesett.db.models import (
     utcnow,
 )
 from viesett.domain.types import WorkspaceStatus
+from viesett.services.journey import erase_dependencies
 from viesett.services.ownership import owned_document, owned_workspace
 from viesett.storage.private import PrivateObjectStorage
 
@@ -112,6 +113,7 @@ async def delete_document(
 ) -> None:
     await owned_workspace(db, user_id, workspace_id, lock=True)
     document = await owned_document(db, user_id, workspace_id, document_id)
+    await erase_dependencies(db, workspace_id, document_id)
     await db.execute(
         delete(BuyerConversation).where(BuyerConversation.workspace_id == workspace_id)
     )

@@ -72,33 +72,26 @@ async def seed_demo(db: AsyncSession, user: UUID, context: Runtime) -> UUID:
     from viesett.db.models import EvidenceItem, utcnow
     from viesett.demo_documents import AGM_NL, DEED_NL, ELECTRICAL, EPC, SYNDIC_NL, text_pdf
     from viesett.domain.types import Authority, SourceType
+    from viesett.domain.workflow import CreateTask, TrackTask
+    from viesett.services.dossier import dossier
+    from viesett.services.journey import board
 
     wid = await create_dossier(
         db, user, ResolutionRequest(query="Teststraat 42, 9000 Gent"), context
     )
     await refresh_enrichment(db, user, wid, context.sources, context.settings)
+    extra = []
     if context.settings.assistant_provider == "simulated":
         from viesett.demo_documents import ASBESTOS
 
-        for label, content in [
-            ("Asbestos", ASBESTOS),
-            (
-                "Waterinfo",
-                "Overstromingsrapport 12/11/2026\nIdentificatie perceel en gebouwen\n"
-                "Perceelscore (P-score): B\nGebouwenscore (G-score): C\nwaterinfo.be\n",
-            ),
-        ]:
-            await intake(
-                db,
-                user,
-                wid,
-                text_pdf(content),
-                label + " demo.pdf",
-                "application/pdf",
-                context,
-                inline_demo=True,
-            )
+        extra.append(("Asbestos demo.pdf", ASBESTOS))
     for filename, text in [
+        *extra,
+        (
+            "Waterinfo demo.pdf",
+            "Overstromingsrapport 12/11/2026\nIdentificatie perceel en gebouwen\n"
+            "Perceelscore (P-score): B\nGebouwenscore (G-score): C\nwaterinfo.be\n",
+        ),
         ("EPC demo.pdf", EPC),
         ("Electrical demo.pdf", ELECTRICAL),
         ("Basis deed demo.pdf", DEED_NL),
@@ -145,5 +138,31 @@ async def seed_demo(db: AsyncSession, user: UUID, context: Runtime) -> UUID:
                 observed_at=utcnow(),
             )
         )
+    await db.commit()
+    model = await board(db, await dossier(db, user, wid, keep_lock=True))
+    for action in model.view().actions:
+        if action.origin == "FL_SOIL_REQUIRED":
+            model.apply(
+                TrackTask(
+                    operation="track", revision=model.revision, key=action.key, status="AWAITING"
+                )
+            )
+    model.apply(
+        CreateTask(
+            operation="create",
+            revision=model.revision,
+            title="Visit the property · Plaatsbezoek",
+            stage="DISCOVERY",
+        )
+    )
+    model.apply(
+        TrackTask(
+            operation="track",
+            revision=model.revision,
+            key=model.edits.records[-1].key,
+            status="COMPLETED",
+        )
+    )
+    model.save(db)
     await db.commit()
     return wid

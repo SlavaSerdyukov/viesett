@@ -16,6 +16,7 @@ from viesett.api.browser_routes import router as browser_router
 from viesett.api.coownership_routes import router as coownership_router
 from viesett.api.dependencies import Runtime
 from viesett.api.intelligence_routes import router as intelligence_router
+from viesett.api.journey_routes import router as journey_router
 from viesett.api.listing_routes import router as listing_router
 from viesett.api.product_routes import router as product_router
 from viesett.api.property_routes import router as property_router
@@ -116,6 +117,7 @@ def create_app(
     app.state.engine = engine
     app.include_router(product_router)
     app.include_router(assistant_router)
+    app.include_router(journey_router)
     app.include_router(listing_router)
     app.include_router(browser_router)
     app.include_router(router)
@@ -154,6 +156,7 @@ def create_app(
                 # History, export and deletion need these tables even with generation off.
                 await db.execute(text("SELECT id FROM buyer_conversations LIMIT 1"))
                 await db.execute(text("SELECT id FROM assistant_usage LIMIT 1"))
+                await db.execute(text("SELECT workspace_id FROM buyer_workflows LIMIT 1"))
                 if config.browser_sessions_enabled:
                     await db.execute(text("SELECT id FROM browser_sessions LIMIT 1"))
                 if production:

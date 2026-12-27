@@ -46,6 +46,7 @@ class Interpretation(Schema):
 
 
 class Answer(Schema):
+    journey_sources: list[AssistantSource] = Field(default_factory=list)
     summary: str
     claims: list[Claim]
     uncertainties: list[str]
@@ -56,6 +57,7 @@ class Answer(Schema):
     origin: (
         Literal[
             "local",
+            "journey",
             "simulation",
             "structured",
             "contextual",

@@ -36,15 +36,20 @@ function DocumentReference({
 function SourceLink({
   source,
   wid,
+  nl = false,
 }: {
   source: CitationResponse;
   wid: string;
+  nl?: boolean;
 }) {
   const href = humanSourceUrl(source.human_url);
   return source.document_id ? (
     <DocumentReference
       to={`/workspaces/${wid}/documents/${source.document_id}?page=${source.page ?? 1}`}
-      text={source.label + (source.page ? ` · page ${source.page}` : "")}
+      text={
+        source.label +
+        (source.page ? ` · ${nl ? "pagina" : "page"} ${source.page}` : "")
+      }
       icon
     />
   ) : href ? (
@@ -61,16 +66,25 @@ export function Citations({
   sources,
   wid,
   compact = false,
+  nl = false,
 }: {
   sources: CitationResponse[];
   wid: string;
   compact?: boolean;
+  nl?: boolean;
 }) {
   const groups = groupSources(sources);
   if (!groups.length) return null;
   return (
     <div className={`citation-groups${compact ? " compact-citations" : ""}`}>
       {[false, true].map((authority) => {
+        const label = authority
+          ? nl
+            ? "Regel / richtlijn"
+            : "Rule / guidance"
+          : nl
+            ? "Bronnen"
+            : "Evidence";
         const rows = groups.filter(
           (g) => (g.source.kind === "RULE_AUTHORITY") === authority,
         );
@@ -78,16 +92,14 @@ export function Citations({
           <div
             className="citation-group"
             role="group"
-            aria-label={authority ? "Rule / guidance" : "Evidence"}
+            aria-label={label}
             key={String(authority)}
           >
-            <strong className="citation-group-label">
-              {authority ? "Rule / guidance" : "Evidence"}
-            </strong>
+            <strong className="citation-group-label">{label}</strong>
             <div className="citations">
               {rows.map((group) => (
                 <div className="citation-item" key={group.key}>
-                  <SourceLink source={group.source} wid={wid} />
+                  <SourceLink source={group.source} wid={wid} nl={nl} />
                 </div>
               ))}
             </div>

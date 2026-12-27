@@ -29,6 +29,7 @@ const chat: Conversation = {
       created_at: "2026-12-20",
       stale: false,
       answer: {
+        journey_sources: [],
         summary: "Report only.",
         claims: [
           {

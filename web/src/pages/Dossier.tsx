@@ -1,8 +1,9 @@
-import { useLayoutEffect, useRef, useState } from "react";
-import { Link, NavLink, useParams } from "react-router-dom";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { Link, NavLink, useLocation, useParams } from "react-router-dom";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   House,
+  Route,
   ArrowUpRight,
   FileText,
   Layers,
@@ -19,6 +20,7 @@ import { useAccess } from "../access";
 import { Brand, Busy, Badge, ErrorMessage, Modal } from "../components";
 import { date } from "../copy";
 import { Overview } from "./Overview";
+import { Journey } from "./Journey";
 import { Documents } from "./Documents";
 import { Findings } from "./Findings";
 import { CoOwnership } from "./CoOwnership";
@@ -33,6 +35,7 @@ import { activeDocumentJob, processingInterval } from "../polling";
 import { DeleteDossier } from "../DeleteDossier";
 const sections = [
   ["overview", "Overview", House],
+  ["journey", "Purchase Journey", Route],
   ["assistant", "Assistant", MessagesSquare],
   ["documents", "Documents", FileText],
   ["findings", "Findings", ListChecks],
@@ -43,6 +46,7 @@ const sections = [
 
 export function DossierPage({ maxBytes }: { maxBytes: number }) {
   const { id = "", section = "overview" } = useParams(),
+    { hash } = useLocation(),
     client = useQueryClient(),
     access = useAccess();
   const failures = useRef(0);
@@ -87,6 +91,15 @@ export function DossierPage({ maxBytes }: { maxBytes: number }) {
       heading.focus();
     }
   }, [q.data?.workspace.id]);
+  useEffect(() => {
+    if (!q.data?.workspace.id || !/^#(finding|question)-/.test(hash)) return;
+    const target = document.getElementById(hash.slice(1));
+    if (target) {
+      target.tabIndex = -1;
+      target.focus();
+      target.scrollIntoView?.({ block: "center" });
+    }
+  }, [section, hash, q.data?.workspace.id]);
   const [error, setError] = useState<unknown>(null),
     [refreshing, setRefreshing] = useState(false);
   const [confirming, setConfirming] = useState(false);
@@ -148,7 +161,8 @@ export function DossierPage({ maxBytes }: { maxBytes: number }) {
     );
   const data = q.data;
   if (section === "print") return <PrintDossier data={data} />;
-  if (section === "notary") return <NotaryHandoff data={data} />;
+  if (section === "notary")
+    return <NotaryHandoff data={data} nl={assistantLanguage === "nl"} />;
   return (
     <div className="app-shell">
       <aside className="sidebar">
@@ -158,9 +172,11 @@ export function DossierPage({ maxBytes }: { maxBytes: number }) {
           {sections.map(([path, title, Icon]) => (
             <NavLink key={path} to={`/workspaces/${id}/${path}`}>
               <Icon size={18} />
-              {path === "assistant" && assistantLanguage === "nl"
-                ? "Assistent"
-                : title}
+              {path === "journey" && assistantLanguage === "nl"
+                ? "Aankooptraject"
+                : path === "assistant" && assistantLanguage === "nl"
+                  ? "Assistent"
+                  : title}
               {path === "findings" && data.findings.length > 0 && (
                 <span className="nav-count">{data.findings.length}</span>
               )}
@@ -308,6 +324,13 @@ export function DossierPage({ maxBytes }: { maxBytes: number }) {
           )}
           {section === "overview" ? (
             <Overview data={data} />
+          ) : section === "journey" ? (
+            <Journey
+              key={id}
+              data={data}
+              nl={assistantLanguage === "nl"}
+              onLanguage={setAssistantLanguage}
+            />
           ) : section === "assistant" ? (
             <Assistant
               key={id}

@@ -422,7 +422,10 @@ async def test_demo_uses_real_pipelines_and_is_persistently_labelled(
         assert response.status_code == 201, response.text
         data = response.json()
         assert data["is_demo"] and data["workspace"]["is_demo"]
-        assert len(data["documents"]) == 5
+        assert len(data["documents"]) == 6
+        assert any(
+            d["kind"] == "FLOOD_REPORT" and d["association"] != "MATCHED" for d in data["documents"]
+        )
         exported = (await c.get("/api/v1/me/export")).json()
         assert exported["workspaces"][0]["is_demo"] is True
         assert (await c.get("/api/v1/workspaces")).json()[0]["is_demo"] is True

@@ -48,3 +48,11 @@ A separately reviewed recipient may process a normalized EN/NL buyer question, a
 ## M9.3 local planning · evaluation draft
 
 Purpose is interpreting a requested question on the application host. The dedicated loopback runtime processes minimized question wording, language, exclusions and recent topic labels. The planner receives no dossier, identifiers from the service, page content, account parameters or prior conversation text. The application stores the question, selected topic codes, answer origin, grounded output and any bounded excerpt in the existing conversation. Model proposals are transient. Existing owner access, export, erasure, expiry and usage-counter rules apply. Synthetic evaluation output is separate and locally restricted. Review host access, log controls and model process retention before any real use.
+
+## M10 purchase preparation · draft
+
+| Purpose | Subjects and data | Proposed basis | Recipients and transfers | Retention and access |
+| --- | --- | --- | --- | --- |
+| Organize requested buyer follow-up in an existing private workspace | Buyer task titles, stages, recipient categories, notes, target dates, status and completion time, optional review decision, source references and version history. Incidental third-party data may be entered contrary to guidance. | Requested service for the buyer. Necessity and incidental third-party handling require review. | Existing app and private database. No delivery service, external calendar, contact directory or new model payload. Optional buyer-controlled print selection and existing private conversation storage. | Owner-only account export. Up to 50 personal tasks and 100 historical records per dossier. Remove a personal task with its history. Erase document-dependent entries on source deletion. Existing workspace/account cascades and archive purge apply. |
+
+Review deployment, database access, backups and any applicable transfer safeguards with the existing service. Free text remains unverified and is never used to establish a property fact.

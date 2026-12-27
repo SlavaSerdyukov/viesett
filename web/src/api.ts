@@ -1,4 +1,10 @@
 import type {
+  PurchaseJourney,
+  HandoffItem,
+  CreateTask,
+  TrackTask,
+  RemoveTask,
+  SetDecision,
   DossierSnapshotResponse as Dossier,
   PolicyOut,
   PreviewResponse,
@@ -93,6 +99,18 @@ export type Selection = {
   selected_building_unit_object_id?: string;
 };
 export const api = {
+  journey: (id: string) =>
+    request<PurchaseJourney>(`/workspaces/${id}/journey`),
+  changeJourney: (
+    id: string,
+    change: CreateTask | TrackTask | RemoveTask | SetDecision,
+  ) =>
+    request<PurchaseJourney>(`/workspaces/${id}/journey`, {
+      method: "POST",
+      body: JSON.stringify(change),
+    }),
+  handoffItems: (id: string) =>
+    request<HandoffItem[]>(`/workspaces/${id}/journey/handoff`),
   assistant: (id: string, language: Conversation["language"]) =>
     request<AssistantHome>(`/workspaces/${id}/assistant?language=${language}`),
   conversation: (id: string, cid: string) =>

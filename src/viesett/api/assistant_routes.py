@@ -17,6 +17,7 @@ from viesett.assistant.contracts import (
 from viesett.assistant.service import access, active, ask, conversation, find, info, preview
 from viesett.db.assistant_models import BuyerConversation
 from viesett.db.product_models import DemoWorkspace
+from viesett.services.journey import tracking_version
 from viesett.services.ownership import owned_workspace
 
 router = APIRouter(prefix="/api/v1/workspaces/{wid}/assistant")
@@ -82,7 +83,9 @@ async def read(wid: UUID, cid: UUID, request: Request, db: Db, user: UserId) -> 
     await find(db, config, wid, cid)
     await db.commit()
     view = await snapshot(db, user, wid)
-    return conversation(await find(db, config, wid, cid), view.revision)
+    return conversation(
+        await find(db, config, wid, cid), view.revision, await tracking_version(db, wid)
+    )
 
 
 @router.post("/conversations/{cid}/preview")

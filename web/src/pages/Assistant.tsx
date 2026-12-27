@@ -81,6 +81,19 @@ function Reply({ turn, wid, t }: { turn: Turn; wid: string; t: Translate }) {
       {answer.origin === "local" && (
         <div className="eyebrow">{t("Local answer", "Lokaal antwoord")}</div>
       )}
+      {answer.origin === "journey" && (
+        <>
+          <Link className="text-button" to={`/workspaces/${wid}/journey`}>
+            {t(
+              "Your purchase journey · Buyer tracking",
+              "Je aankooptraject · Eigen opvolging",
+            )}
+          </Link>
+          {answer.journey_sources.map((s, i) => (
+            <Source key={i} source={s} wid={wid} t={t} />
+          ))}
+        </>
+      )}
       {answer.origin === "local_plan" && (
         <div className="eyebrow">
           {t(

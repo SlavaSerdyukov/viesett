@@ -61,3 +61,13 @@ Filtering can miss identifying details. Remove them or keep the question local. 
 ## Optional local question planning · experimental
 
 In an isolated evaluation, Viesett can use a model on the application host to interpret complex questions. The model receives a shortened or normalized question, its language, exclusions and recent subject labels. Viesett replaces numbers, dates and amounts with generic labels where recognized. Keep identifying details out of questions. Filtering is imperfect. The application uses your dossier to assemble the answer and may quote a short method passage with a page link. Your question, answer and any quotation follow the conversation retention and deletion rules above. If the local model cannot be used, Viesett can still answer using dossier rules. This option does not forward the request to an external AI service.
+
+## Your purchase journey
+
+You can keep a private task list, personal target dates, short notes and your own decision about continuing a review. Please leave other people's names, contact details, identity documents and sensitive details out of task titles and notes. Your entries describe your progress. They cannot change document checks or create obligations.
+
+Your private account export includes these entries. Earlier tracking can stay in history when you reopen a task or the underlying information changes. We keep up to 100 earlier records per dossier. Removing a personal task removes its history. Deleting a document removes tracking linked to that document. We cannot identify references you type into unrelated personal tasks. Delete those separately if needed. Workspace deletion, account deletion and the existing archived workspace purge remove the associated journey.
+
+Supported questions about your progress are answered locally from the list. The assistant may include suggested questions, statuses, source links and counts of personal actions in a saved conversation. It does not retrieve the text of your personal tasks or notes for its replies. Existing conversation retention applies. Your workflow entries are excluded from model requests.
+
+The standard printed dossier excludes the journey. When preparing a notary copy you can select suggested follow-ups and your reported status for that printout. Personal tasks, notes, target dates and your decision stay out of it. You decide how to share any copy you make.

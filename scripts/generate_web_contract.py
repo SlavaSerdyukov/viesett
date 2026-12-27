@@ -9,6 +9,7 @@ from pydantic import BaseModel
 
 from viesett.api.browser_routes import BrowserSessionResponse
 from viesett.assistant.contracts import AssistantHome, ContextReview, Conversation
+from viesett.domain.journey import HandoffItem, PurchaseJourney
 from viesett.domain.listing import ListingPreview
 from viesett.domain.product import (
     DossierSnapshotResponse,
@@ -17,6 +18,7 @@ from viesett.domain.product import (
     WebConfigResponse,
 )
 from viesett.domain.schemas import PolicyOut, WorkspaceOut
+from viesett.domain.workflow import CreateTask, RemoveTask, SetDecision, TrackTask
 from viesett.services.source_presentation import SOURCE_CATALOG
 
 
@@ -54,6 +56,12 @@ def ts(schema: dict[str, Any]) -> str:
 def main() -> None:
     definitions = {}
     models: list[type[BaseModel]] = [
+        PurchaseJourney,
+        HandoffItem,
+        CreateTask,
+        TrackTask,
+        RemoveTask,
+        SetDecision,
         AssistantHome,
         ContextReview,
         Conversation,
