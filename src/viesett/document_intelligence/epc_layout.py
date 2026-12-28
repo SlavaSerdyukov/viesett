@@ -83,9 +83,6 @@ def residential_layout(pages: PageText, emit: EmitField, parse_date: DATE_FORMAT
         else:
             emit("valid_until", end.isoformat(), 1, expiry.start(1), expiry.end(1), "date")
 
-    grade = re.search(r"(?im)^[ \t]*energielabel[ \t]*:?\s*\n[ \t]*([A-F]\+?)[ \t]*$", cover)
-    if grade and grade[1].upper() in {"A+", "A", "B", "C", "D", "E", "F"}:
-        emit("label", grade[1].upper(), 1, grade.start(1), grade.end(1), "epc_label")
     scores: list[tuple[int, re.Match[str]]] = []
     for page in pages.pages[:2]:
         scores.extend(

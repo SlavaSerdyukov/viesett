@@ -3,6 +3,7 @@ import type {
   DossierSnapshotResponse as Dossier,
   Requirement,
 } from "./contracts";
+import { observations } from "./document-review";
 import { componentLabel, date, kind, label } from "./copy";
 import { propertySources, ruleSource, sourcesForEvidence } from "./sources";
 
@@ -73,6 +74,19 @@ export function handoffSources(data: Dossier) {
     ...importantFindings(data).flatMap((f) => f.sources),
     ...notaryQuestions(data).flatMap((q) => q.sources),
     ...coEvidenceSources(data),
+    ...data.documents.flatMap((doc) => {
+      const { pages } = observations(data, doc, false);
+      return data.evidence
+        .filter((e) => e.authority === "DOCUMENTED")
+        .flatMap((e) => e.sources)
+        .filter(
+          (s) =>
+            s.kind === "DOCUMENT" &&
+            s.document_id === doc.id &&
+            s.page &&
+            pages.has(s.page),
+        );
+    }),
     ...data.requirements
       .filter((r) =>
         ["REQUIRED", "CONDITIONAL", "UNKNOWN"].includes(r.applicability),
@@ -93,7 +107,7 @@ export function fullDossierSources(data: Dossier): CitationResponse[] {
     ...data.questions.flatMap((q) => q.sources),
     ...data.evidence.flatMap((e) => e.sources),
     ...data.documents.map((d): CitationResponse => ({
-      label: d.display_name || d.filename,
+      label: d.display_name || "Document",
       kind: "DOCUMENT",
       document_id: d.id,
       page: null,

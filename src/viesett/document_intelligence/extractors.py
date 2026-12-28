@@ -10,19 +10,26 @@ from viesett.document_intelligence.layouts import (
     asbestos_cover,
     electrical_layout,
     is_waterinfo_report,
+    qualified_result,
     report_fields,
     report_source,
 )
 from viesett.document_intelligence.pdf import ExtractionFailure
 from viesett.document_intelligence.soil import soil_layout
 from viesett.domain.coownership import CO_KINDS
-from viesett.domain.intelligence import AnalysisKind, AsbestosVariant, ExtractedField, PageText
+from viesett.domain.intelligence import (
+    AnalysisKind,
+    AsbestosVariant,
+    ExtractedField,
+    PageText,
+    PageTextState,
+)
 from viesett.domain.types import EpcLabel
 
 VERSIONS = {
-    AnalysisKind.EPC: "epc:2.1.0",
+    AnalysisKind.EPC: "epc:2.2.0",
     AnalysisKind.ASBESTOS_CERTIFICATE: "asbestos:2.1.0",
-    AnalysisKind.ELECTRICAL_INSPECTION: "electrical:2.1.0",
+    AnalysisKind.ELECTRICAL_INSPECTION: "electrical:2.2.0",
     AnalysisKind.SOIL_CERTIFICATE: "soil:2.1.0",
     AnalysisKind.PROPERTY_INFORMATION: information.VERSION,
     AnalysisKind.FLOOD_REPORT: "waterinfo-report:1.2.0",
@@ -158,6 +165,19 @@ def extract_fields(pages: PageText, kind: AnalysisKind) -> list[ExtractedField]:
         report_source(pages, add)
     elif kind == AnalysisKind.EPC:
         residential_layout(pages, add, parse_date)
+        front = pages.pages[0] if pages.pages else None
+        if (
+            front
+            and front.number == 1
+            and front.state == PageTextState.OCR_TEXT
+            and front.scale_label
+            and front.text.endswith("\n" + front.scale_label)
+            and any(f.key == "document.epc.residential" for f in fields)
+            and any(f.key == "document.epc.energy_score" and f.page == 1 for f in fields)
+        ):
+            end = len(front.text)
+            add("label", front.scale_label.value, 1, end - len(front.scale_label), end, "epc_label")
+            fields[-1].section = "Energielabel · selected scale marker"
     for page in pages.pages:
         if kind == AnalysisKind.FLOOD_REPORT:
             report_fields(page, add, parse_date)
@@ -185,9 +205,12 @@ def extract_fields(pages: PageText, kind: AnalysisKind) -> list[ExtractedField]:
                     add("conflict", key, page.number, m.start(1), m.end(1))
         if kind == AnalysisKind.EPC:
             for m in re.finditer(
-                r"(?im)^\s*(?:EPC[ -]label|energie(?:-?\s*)label|label)\s*:?\s*(A\+|[A-F])\s*$",
+                r"(?im)^[ \t]*(?:EPC[ -]label|energie-?\s*label|label)[ \t]*:?[ \t]*"
+                r"(?:\n[ \t]*)?(A\+|[A-F])[ \t]*$",
                 text,
             ):
+                if re.match(r"(?i)\s*\n[ \t]*(?:A\+|[A-F])(?:[ \t]|\n|$)", text[m.end() :]):
+                    continue
                 add(
                     "label",
                     EpcLabel(m.group(1).upper()).value,
@@ -291,6 +314,8 @@ def extract_fields(pages: PageText, kind: AnalysisKind) -> list[ExtractedField]:
                 ):
                     add(key, m[1].strip(), page.number, m.start(1), m.end(1))
         elif kind == AnalysisKind.ELECTRICAL_INSPECTION:
+            if page.state not in {PageTextState.NATIVE_TEXT, PageTextState.OCR_TEXT}:
+                continue
             electrical_layout(page, add, parse_date)
             for m in re.finditer(
                 (
@@ -300,6 +325,8 @@ def extract_fields(pages: PageText, kind: AnalysisKind) -> list[ExtractedField]:
                 ),
                 text,
             ):
+                if qualified_result(text[m.end() :]):
+                    continue
                 add(
                     "conforming",
                     m.group(1).lower() in {"conform", "conforme", "voldoet"},
@@ -332,6 +359,22 @@ def extract_fields(pages: PageText, kind: AnalysisKind) -> list[ExtractedField]:
                     m.end(1),
                 )
             soil_layout(page, add, parse_date, DATE)
+    if kind == AnalysisKind.ELECTRICAL_INSPECTION:
+        # A packet covering several installations cannot supply a single verdict.
+        ambiguous = any(
+            re.search(
+                r"(?im)^\s*(?:(?:elektrische )?installatie|installation(?: électrique)?)"
+                r"[ \t]+(?:n(?:°|r\.?)?[ \t]*)?(?:\d+|[a-z])\b|"
+                r"^[ \t]*(?:aantal installaties|nombre d['’]installations)\s*:\s*(?!1\b)\d+",
+                page.text,
+            )
+            for page in pages.pages
+        ) or any(
+            len({f.value for f in fields if f.key == "document.electrical." + key}) > 1
+            for key in ("address", "box_number", "certificate_id", "inspection_date")
+        )
+        if ambiguous:
+            fields = [f for f in fields if not f.key.endswith((".conforming", ".conclusion"))]
     # Conflicting singleton values are absent, never first-match-wins. Repeated
     # parcels/actions remain separate. Bounded fields cannot retain full pages.
     multi = {

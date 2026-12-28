@@ -17,6 +17,12 @@ class Template:
 
 
 TEMPLATES = {
+    "electrical-conclusion": Template(
+        "SELLER",
+        "Can you confirm the result for this installation and share the conclusion page?",
+        "Kunt u het besluit voor deze installatie bevestigen en de besluitpagina bezorgen?",
+        "The report is available, but its final conclusion could not be established.",
+    ),
     "electrical-works": Template(
         "SELLER",
         "Which electrical infringements are still outstanding? Could you share any evidence "

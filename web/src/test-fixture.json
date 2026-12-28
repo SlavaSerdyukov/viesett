@@ -320,6 +320,7 @@
       "page_count": null,
       "unreadable_pages": 0,
       "display_name": "Syndic demo.pdf",
+      "association_signals": [],
       "association_note": null,
       "next_action": null
     },
@@ -361,6 +362,7 @@
       "page_count": null,
       "unreadable_pages": 0,
       "display_name": "AGM 2026 demo.pdf",
+      "association_signals": [],
       "association_note": null,
       "next_action": null
     },
@@ -402,6 +404,7 @@
       "page_count": null,
       "unreadable_pages": 0,
       "display_name": "Basis deed demo.pdf",
+      "association_signals": [],
       "association_note": null,
       "next_action": null
     },
@@ -443,6 +446,7 @@
       "page_count": null,
       "unreadable_pages": 0,
       "display_name": "Electrical demo.pdf",
+      "association_signals": [],
       "association_note": null,
       "next_action": null
     },
@@ -484,6 +488,7 @@
       "page_count": null,
       "unreadable_pages": 0,
       "display_name": "EPC demo.pdf",
+      "association_signals": [],
       "association_note": null,
       "next_action": null
     }

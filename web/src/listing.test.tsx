@@ -124,9 +124,12 @@ it("imports a listing address as an unverified hint, checks the official propert
     screen.getByRole("button", { name: "Create buyer dossier" }),
   );
   await screen.findByRole("heading", { name: "Dossier completeness" });
-  expect(api.create).toHaveBeenCalledExactlyOnceWith({
-    query: fixture.property.address,
-  });
+  expect(api.create).toHaveBeenCalledExactlyOnceWith(
+    {
+      query: fixture.property.address,
+    },
+    expect.any(String),
+  );
   await userEvent.click(
     screen.getAllByRole("link", { name: "Add another property" })[0],
   );
@@ -146,9 +149,15 @@ it("imports a listing address as an unverified hint, checks the official propert
     await screen.findByRole("button", { name: "Create buyer dossier" }),
   );
   await screen.findByRole("heading", { name: second.property.address! });
-  expect(api.create).toHaveBeenLastCalledWith({
-    query: second.property.address,
-  });
+  expect(api.create).toHaveBeenLastCalledWith(
+    {
+      query: second.property.address,
+    },
+    expect.any(String),
+  );
+  expect(vi.mocked(api.create).mock.calls[0][1]).not.toBe(
+    vi.mocked(api.create).mock.calls[1][1],
+  );
   expect(api.listing).toHaveBeenCalledTimes(1);
 });
 
@@ -250,4 +259,31 @@ it("retains official ambiguity and independently submits the selected address id
     selected_address_object_id: "102",
     selected_building_unit_object_id: undefined,
   });
+});
+
+it("reuses the same opaque creation key after a lost response", async () => {
+  const create = vi
+    .spyOn(api, "create")
+    .mockRejectedValueOnce(new Error("Reply lost"))
+    .mockResolvedValueOnce(fixture);
+  vi.spyOn(api, "dossier").mockResolvedValue(fixture);
+  mount();
+  await screen.findByRole("button", { name: "Log out" });
+  await userEvent.type(
+    screen.getByLabelText("Enter the property address"),
+    "Teststraat 42",
+  );
+  await userEvent.click(screen.getByRole("button", { name: "Check property" }));
+  const button = await screen.findByRole("button", {
+    name: "Create buyer dossier",
+  });
+  await userEvent.click(button);
+  await screen.findByText("Reply lost");
+  await userEvent.click(button);
+  await screen.findByRole("heading", { name: "Dossier completeness" });
+  expect(create).toHaveBeenCalledTimes(2);
+  expect(create.mock.calls[0][1]).toMatch(
+    /^[a-f0-9]{8}-[a-f0-9]{4}-7[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/,
+  );
+  expect(create.mock.calls[0]).toEqual(create.mock.calls[1]);
 });

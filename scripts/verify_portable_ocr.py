@@ -26,7 +26,43 @@ Type keuring: periodieke controle
 Conclusie: conform"""
 
 
-async def verify(font_name: str | None) -> None:
+async def verify_scale(config: Settings, body_font: str, scale_font: str) -> None:
+    """Render a fictional certificate twice. Only the pointer changes."""
+    width, height = 1600, 2250
+    image = Image.new("L", (width, height), "white")
+    draw = ImageDraw.Draw(image)
+    body = ImageFont.truetype(body_font, 37)
+    letters = ImageFont.truetype(scale_font, 30)
+    draw.multiline_text(
+        (180, 175),
+        "Energieprestatiecertificaat\nResidentiële eenheid\nTeststraat 42, 9000 Gent\n"
+        "Woning\nCertificaatnummer: DEMO-2026",
+        font=body,
+        fill=0,
+        spacing=15,
+    )
+    draw.text((180, 1085), "Energielabel", font=body, fill=0)
+    draw.text((180, 1143), "415 kWh / (m2 jaar)", font=body, fill=0)
+    draw.text((180, 1390), "Gemiddelde energiescore", font=body, fill=0)
+    bar = 1225
+    for i, label in enumerate(("F", "E", "D", "C", "B", "A", "A+")):
+        x = round((106 + i * 112) * 1.6)
+        draw.rectangle((x, bar, x + 173, bar + 80), fill=120)
+        draw.text((x + 87, bar + 40), label, fill=255, font=letters, anchor="mm")
+    for marked in (False, True):
+        if marked:
+            draw.polygon([(421, bar - 26), (449, bar - 26), (437, bar - 1), (433, bar - 1)], fill=0)
+        packet = await read_document(image_pdf(image.tobytes(), width, height), config)
+        assert packet.pages[0].state == PageTextState.OCR_TEXT
+        fields = extract_fields(packet, AnalysisKind.EPC)
+        assert [f.value for f in fields if f.key == "document.epc.energy_score"] == [415]
+        grades = [f for f in fields if f.key == "document.epc.label"]
+        assert [f.value for f in grades] == (["E"] if marked else [])
+        if marked:
+            assert grades[0].page == 1 and grades[0].section
+
+
+async def verify(font_name: str | None, scale_font: str | None = None) -> None:
     config = Settings()
     assert config.ocr_portable and config.ocr_executable is None
     image = Image.new("L", (1400, 950), "white")
@@ -51,6 +87,8 @@ async def verify(font_name: str | None) -> None:
         assert failure.code == "ocr_text_unusable" and not failure.retry
     else:
         raise AssertionError("Blank scan unexpectedly produced usable OCR text")
+    if scale_font and font_name:
+        await verify_scale(config, font_name, scale_font)
     print(
         json.dumps(
             {
@@ -59,6 +97,7 @@ async def verify(font_name: str | None) -> None:
                 "pages": pages.ocr.pages,
                 "language_models": pages.ocr.languages,
                 "fields": len(fields),
+                "marked_and_unmarked_scale": bool(scale_font and font_name),
             }
         )
     )
@@ -67,4 +106,8 @@ async def verify(font_name: str | None) -> None:
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--font")
-    asyncio.run(verify(parser.parse_args().font))
+    parser.add_argument("--scale-font", help="Opt in to the scale check with a bold TrueType font")
+    args = parser.parse_args()
+    if args.scale_font and not args.font:
+        parser.error("--scale-font also requires a regular --font for the synthetic cover")
+    asyncio.run(verify(args.font, args.scale_font))

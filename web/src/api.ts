@@ -1,4 +1,5 @@
 import type {
+  DocumentOut,
   PurchaseJourney,
   HandoffItem,
   CreateTask,
@@ -173,9 +174,10 @@ export const api = {
   workspaces: () => request<WorkspaceOut[]>("/workspaces"),
   removeDossier: (id: string) =>
     request<void>(`/workspaces/${id}`, { method: "DELETE" }),
-  create: (selection: Selection) =>
+  create: (selection: Selection, key: string) =>
     request<Dossier>("/dossiers", {
       method: "POST",
+      headers: { "Idempotency-Key": key },
       body: JSON.stringify(selection),
     }),
   demo: () => request<Dossier>("/development/demo-dossier", { method: "POST" }),
@@ -210,6 +212,8 @@ export const api = {
       method: "POST",
       body: JSON.stringify({ policy_version_id: id }),
     }),
+  receipts: (id: string) =>
+    request<DocumentOut[]>("/workspaces/" + id + "/documents"),
   upload: (id: string, file: File) =>
     request<Dossier>(`/workspaces/${id}/document-intake`, {
       method: "POST",

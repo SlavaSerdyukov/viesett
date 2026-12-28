@@ -50,3 +50,18 @@ it("omits credentials for the public preview", async () => {
   await request("/property-preview", { method: "POST", body: "{}" }, false);
   expect(fetch.mock.calls[0][1].headers.Authorization).toBeUndefined();
 });
+
+it("scopes the creation key to POST /dossiers", async () => {
+  const fetch = vi.fn().mockResolvedValue(new Response("{}", { status: 201 }));
+  vi.stubGlobal("fetch", fetch);
+  const { api } = await import("./api");
+  await api.create({ query: "Teststraat" }, "synthetic-key");
+  expect(fetch.mock.calls[0]).toMatchObject([
+    "/api/v1/dossiers",
+    {
+      method: "POST",
+      headers: { "Idempotency-Key": "synthetic-key" },
+      body: '{"query":"Teststraat"}',
+    },
+  ]);
+});

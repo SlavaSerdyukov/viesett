@@ -3,6 +3,7 @@
 import re
 import secrets
 from dataclasses import dataclass, field
+from datetime import date
 from hashlib import sha256
 from uuid import UUID
 
@@ -207,6 +208,8 @@ class Snapshot:
     observations: list[Observation]
     gaps: list[str]
     current_ids: frozenset[UUID] | None = None
+    ineligible: frozenset[UUID] = frozenset()
+    incomplete_epcs: frozenset[UUID] = frozenset()
 
 
 async def snapshot(db: AsyncSession, user: UUID, wid: UUID) -> Snapshot:
@@ -233,13 +236,59 @@ async def snapshot(db: AsyncSession, user: UUID, wid: UUID) -> Snapshot:
             DocumentAnalysis.id.in_([doc.analysis_id for doc in docs.values() if doc.analysis_id]),
         )
     )
+    rows = runs.all()
+    ineligible: set[UUID] = set()
+    incomplete_epcs: set[UUID] = set()
+    gaps: list[str] = []
+    # Inspect the complete analysis before the response's evidence and context limits.
+    for _, did, _, fields in rows:
+        topic = KINDS.get(docs[did].kind)
+        if not topic:
+            continue
+        values = {f["key"].removeprefix(f"document.{topic}."): f["value"] for f in fields}
+        when = data.evaluation_date
+        if "conflict" in values:
+            if topic == "epc" and all(
+                f["value"] == "label" for f in fields if f["key"].endswith(".conflict")
+            ):
+                incomplete_epcs.add(did)
+            else:
+                ineligible.add(did)
+            gaps.append(topic + ".conflict")
+        if (
+            when is None
+            or any(
+                key in values and date.fromisoformat(str(values[key])) > when
+                for key in (
+                    "issue_date",
+                    "inspection_date",
+                    "as_of",
+                    "meeting_date",
+                    "document_date",
+                    "request_date",
+                )
+            )
+            or ("valid_until" in values and date.fromisoformat(str(values["valid_until"])) < when)
+            or (
+                topic == "epc"
+                and "issue_date" in values
+                and date.fromisoformat(str(values["issue_date"])) < date(2019, 1, 1)
+            )
+        ):
+            ineligible.add(did)
+            gaps.append(topic + ".dated")
+        if topic == "epc" and (
+            values.get("residential") is not True
+            or not values.get("issue_date")
+            or not values.get("certificate_id")
+        ):
+            incomplete_epcs.add(did)
     eligible = {
         (key, did, eid): raw
-        for key, did, ids, fields in runs
+        for key, did, ids, fields in rows
         for eid, raw in zip(ids, fields, strict=True)
     }
     facts = []
-    gaps = []
     for item in data.evidence:
         if item.key == "property.address.canonical" and item.authority == Authority.OFFICIAL:
             if data.property.stale:
@@ -323,6 +372,8 @@ async def snapshot(db: AsyncSession, user: UUID, wid: UUID) -> Snapshot:
             gaps.append("epc.no_grade")
         if doc.association != "MATCHED":
             gaps.append(topic + ".unconfirmed")
+            if doc.association == "MISMATCH":
+                gaps.append(topic + ".mismatch")
     for requirement in data.requirements:
         if (
             requirement.kind in KINDS
@@ -365,8 +416,18 @@ async def snapshot(db: AsyncSession, user: UUID, wid: UUID) -> Snapshot:
     if data.truncated:
         gaps.append("general.truncated")
     signature = await source_signature(db, wid)
-    revision = sha256((signature + data.model_dump_json()).encode()).hexdigest()
-    return Snapshot(data, revision, facts, list(dict.fromkeys(gaps)), frozenset(docs))
+    revision = sha256(
+        ("property-evidence-v2:" + signature + data.model_dump_json()).encode()
+    ).hexdigest()
+    return Snapshot(
+        data,
+        revision,
+        facts,
+        list(dict.fromkeys(gaps)),
+        frozenset(docs),
+        frozenset(ineligible),
+        frozenset(incomplete_epcs),
+    )
 
 
 @dataclass(frozen=True)
@@ -375,6 +436,101 @@ class Selection:
     sources: dict[str, AssistantSource]
     local: dict[str, Copy] = field(default_factory=dict)
     ordinals: dict[UUID, int] = field(default_factory=dict)
+
+
+def scope_observations(
+    view: Snapshot,
+    question: str,
+    items: list[Observation],
+    current: dict[UUID, str | None],
+    ordinals: dict[UUID, int],
+    gaps: list[str],
+) -> list[Observation]:
+    # Only the buyer's words can opt into a document reading. A planner's
+    # proposed intent cannot grant access to mismatched observations.
+    explicit_topics, explicit_intent = classify(question, [])
+    ids = {did for did, topic in current.items() if not explicit_topics or topic in explicit_topics}
+    mismatch = re.search(
+        r"mismatch|wrong (?:address|property)|different property|"
+        r"ander(?:e)? (?:pand|woning|adres)|afwijkend|verkeerd adres",
+        question,
+        re.I,
+    )
+    if mismatch:
+        ids &= {doc.id for doc in view.data.documents if doc.association == "MISMATCH"}
+    specific = bool(
+        re.search(
+            r"(?:report|file|document|certificate|verslag|attest|bestand)"
+            r".*(?:confirmed|match|gekoppeld|bevestigd)|"
+            r"(?:what does|what is in|what's in|wat staat|wat zegt|what is printed)"
+            r".*(?:say|contain|report|document|bestand|attest|verslag|epc)|"
+            r"(?:printed|vermeld|inhoud|contents of).*(?:mismatch|afwijkend)",
+            question,
+            re.I,
+        )
+    )
+    if (
+        ordinals
+        or explicit_intent in {"parcels", "extract_parcels"}
+        or (
+            len(ids) == 1
+            and (specific or explicit_intent == "association")
+            and not view.data.truncated
+        )
+    ):
+        selected = [x for x in items if x.source.document_id in (ordinals or ids)]
+        if selected and (
+            ordinals
+            or mismatch
+            or any(
+                x.source.association != "MATCHED" or x.source.document_id in view.ineligible
+                for x in selected
+            )
+        ):
+            gaps.append("general.document_only")
+            return selected
+    if mismatch and specific:
+        gaps.append("general.no_association")
+        return []
+    docs = {d.id: d for d in view.data.documents}
+    qualified = []
+    values: dict[str, set[str]] = {}
+    for item in items:
+        did = item.source.document_id
+        if did is not None:
+            if (
+                did not in current
+                or current[did] != item.topic
+                or did in view.ineligible
+                or view.data.property.stale
+                or item.source.association != "MATCHED"
+                or docs[did].association != "MATCHED"
+                or docs[did].unreadable_pages
+                or docs[did].job_status in ACTIVE_JOB_STATES
+            ):
+                continue
+            if item.field == "epc.label" and (
+                did in view.incomplete_epcs
+                or view.data.truncated
+                or (view.current_ids is not None and docs[did].extraction_quality != "COMPLETE")
+            ):
+                continue
+        qualified.append(item)
+        if item.field in FIELDS and item.field != "co.decision_status":
+            values.setdefault(item.field, set()).add(item.value)
+    conflicts = {key for key, distinct in values.items() if len(distinct) > 1}
+    for key in sorted(conflicts):
+        gaps.append(key.split(".")[0] + ".conflict")
+    if (
+        conflicts
+        and explicit_intent in {"compare", "conflict"}
+        and re.search(
+            r"certificates|attesten|reports|verslagen|documents|documenten", question, re.I
+        )
+    ):
+        gaps.append("general.document_only")
+        return qualified
+    return [item for item in qualified if item.field not in conflicts]
 
 
 def rule_checks(view: Snapshot, topics: list[str]) -> list[Observation]:
@@ -486,6 +642,7 @@ def select_context(
             ordinals = {ordered[i].id: i + 1 for i in indexes}
             items = [item for item in items if item.source.document_id in ordinals]
             gaps.append("general.order")
+    items = scope_observations(view, question, items, current, ordinals, gaps)
     for topic in topics:
         if topic not in relevant and topic != "property" and not view.data.truncated:
             gaps.append(topic + ".absent")
@@ -607,6 +764,14 @@ def select_context(
     for topic in topics:
         if not any(item.topic == topic for item in items):
             gaps.append(topic + ".unknown")
+    if (
+        "epc" in topics
+        and "general.document_only" not in gaps
+        and re.search(r"label|grade|klasse|rating|letter", question, re.I)
+        and not any(item.field == "epc.label" for item in items)
+        and intent not in {"requirement", "missing"}
+    ):
+        gaps.append("epc.label_unknown")
     if any(item.field == "epc.energy_score" for item in items) and not any(
         item.field == "epc.label" for item in items
     ):

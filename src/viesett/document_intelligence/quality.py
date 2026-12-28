@@ -26,6 +26,7 @@ PROFILES: dict[AnalysisKind, tuple[tuple[str, str], ...]] = {
         ("document.asbestos.issue_date", "Issue date"),
         ("document.asbestos.valid_until", "Validity date"),
         ("document.asbestos.conclusion", "Overall conclusion"),
+        ("document.asbestos.variant", "Certificate scope"),
     ),
     AnalysisKind.EPC: (
         ("document.epc.address", "Property address"),

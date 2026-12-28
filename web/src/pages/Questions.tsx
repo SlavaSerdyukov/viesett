@@ -2,8 +2,14 @@ import { useState } from "react";
 
 import { CopyButton, Citations, Empty, PageIntro } from "../components";
 import type { DossierSnapshotResponse as Dossier } from "../contracts";
-export function Questions({ data }: { data: Dossier }) {
-  const [language, setLanguage] = useState("en");
+export function Questions({
+  data,
+  nl = false,
+}: {
+  data: Dossier;
+  nl?: boolean;
+}) {
+  const [language, setLanguage] = useState(nl ? "nl" : "en");
   const roles = ["SELLER", "AGENT", "SYNDIC", "NOTARY"];
   return (
     <>

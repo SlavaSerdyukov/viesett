@@ -234,6 +234,7 @@ def merge_ocr(
             TextPage(
                 number=page.number,
                 text=value if good else "",
+                scale_label=candidate.scale_label if good and page.number == 1 else None,
                 state=state,
                 ocr_attempted=state != PageTextState.NOT_PROCESSED,
                 failure_code=(

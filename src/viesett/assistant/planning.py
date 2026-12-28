@@ -202,6 +202,7 @@ def route(
     if (
         clean
         and uncertain
+        and "general.document_only" not in local.brief.gaps
         and len(omitted) <= 4
         and anchors
         and not INJECTION.search(question)

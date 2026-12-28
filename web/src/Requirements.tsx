@@ -1,5 +1,5 @@
 import { Badge } from "./components";
-import type { Requirement } from "./contracts";
+import type { Requirement, DocumentSummaryResponse as Doc } from "./contracts";
 import { kind, label } from "./copy";
 
 export function conditionalExplanation(item: Requirement) {
@@ -17,10 +17,17 @@ export function conditionalExplanation(item: Requirement) {
 export function Requirements({
   items,
   interactive = true,
+  documents = [],
+  nl = false,
 }: {
   items: Requirement[];
   interactive?: boolean;
+  documents?: Doc[];
+  nl?: boolean;
 }) {
+  const say = (en: string, dutch: string) => (nl ? dutch : en);
+  const supplied = documents.filter((d) => d.can_view);
+  const completed = supplied.filter((d) => d.status === "ANALYZED");
   const received = items.filter((r) => r.presence === "PRESENT");
   const required = items.filter(
     (r) => r.applicability === "REQUIRED" && r.presence !== "PRESENT",
@@ -101,11 +108,28 @@ export function Requirements({
       ) : (
         <p>No additional conditional checks await applicability information.</p>
       )}
-      <h3>Received</h3>
+      <h3>{say("Received", "Ontvangen")}</h3>
+      {!!supplied.length && (
+        <p>
+          {nl
+            ? `${supplied.length} ${supplied.length === 1 ? "bestand" : "bestanden"} ontvangen. ${completed.length} herkend en verwerkt. Alleen bruikbare documenten tellen mee voor de controles.`
+            : `${supplied.length} file${supplied.length === 1 ? "" : "s"} received. ${completed.length} recognized and processed. Only usable documents count toward checks.`}
+        </p>
+      )}
       {received.length ? (
         rows(received)
       ) : (
-        <p>No usable certificate has satisfied a checklist item yet.</p>
+        <p>
+          {supplied.length || items.some((r) => r.document_ids.length)
+            ? say(
+                "Checks remain open. See each file below for missing details, dates and scope.",
+                "De controles staan nog open. Bekijk per bestand de ontbrekende gegevens, datums en reikwijdte.",
+              )
+            : say(
+                "No documents received for these checks yet.",
+                "Nog geen documenten ontvangen voor deze controles.",
+              )}
+        </p>
       )}
       {!!other.length && (
         <details className="requirements-deferred">

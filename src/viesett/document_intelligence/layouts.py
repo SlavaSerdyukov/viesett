@@ -114,6 +114,16 @@ def asbestos_cover(page: TextPage, emit: EmitField) -> None:
         _emit_address(page, emit, match)
 
 
+def qualified_result(rest: str) -> bool:
+    return bool(
+        re.match(
+            r"(?i)\s*(?:behalve|uitgezonderd|mits|sauf|sous réserve|à l['’]exception|"
+            r"onder voorbehoud|niet[ -]conform|non[ -]conforme|conform(?:e)?)\b",
+            rest,
+        )
+    )
+
+
 def electrical_layout(page: TextPage, emit: EmitField, parse_date: DATE_FORMAT) -> None:
     for match in re.finditer(
         r"(?im)^[ \t]*(?:referentie|référence)[ \t]*:[ \t]*([^\n]{1,300}?)"
@@ -138,15 +148,28 @@ def electrical_layout(page: TextPage, emit: EmitField, parse_date: DATE_FORMAT) 
     ):
         if day := parse_date(match[1]):
             _emit(emit, page, "inspection_date", match, day, "date")
-    # Standalone statement under the report's conclusion, not a quoted rule.
+    # Accept only the complete reference, including its wrapped long title.
+    # A prefix match would also accept "conform ... behalve ...".
+    title = (
+        r"boek[ \t]+1(?:[ \t]+betre(?:ff|ﬀ)ende\s+de\s+elektrische\s+installaties"
+        r"\s+op\s+laagspanning\s+en\s+op\s+zeer\s+lage\s+spanning"
+        r"(?:\s+van\s+het\s+k\.?b\.?\s+\d{2}/\d{2}/\d{4})?)?"
+    )
+    ending = (
+        r"(?:[ \t]*\.?[ \t]*$|[ \t]*\.[ \t]+"
+        r"(?=een aanvullend bezoek moet worden uitgevoerd v[oó]{2}r[ \t]*:[ \t]*$))"
+    )
     for match in re.finditer(
         r"(?im)^[ \t]*(?:(?:besluit|conclusie|conclusion)[ \t]*:[ \t]*)?"
         r"(?:de (?:elektrische )?installatie is[ \t]+((?:niet[ -])?conform)"
-        r"[ \t]+(?:met|aan)?[ \t]*(?:de voorschriften van (?:het AREI|Boek[ \t]+1)"
-        r"|het AREI)|l['’]installation électrique[ \t]+(n['’]est pas conforme|est conforme)"
-        r"[ \t]+(?:aux prescriptions du RGIE|au RGIE))[ \t]*\.?[ \t]*$",
+        rf"[ \t]+(?:met|aan)?[ \t]*(?:de voorschriften van (?:het AREI|{title})"
+        r"|het AREI)|l['’]installation(?: électrique)?[ \t]+"
+        r"(n['’]est pas conforme|est non[ -]conforme|est conforme)"
+        r"[ \t]+(?:aux prescriptions du (?:RGIE|livre 1 du RGIE)|au RGIE))" + ending,
         page.text,
     ):
+        if qualified_result(page.text[match.end() :]):
+            continue
         index = 1 if match[1] else 2
         value = match[index].casefold()
         conforming = value in {"conform", "est conforme"}

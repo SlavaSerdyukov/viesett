@@ -9,6 +9,8 @@ from viesett.domain.intelligence import (
     AnalysisKind,
     Classification,
     PageText,
+    PageTextState,
+    TextPage,
 )
 
 SIGNALS: dict[AnalysisKind, tuple[tuple[str, str, float], ...]] = {
@@ -26,7 +28,7 @@ SIGNALS: dict[AnalysisKind, tuple[tuple[str, str, float], ...]] = {
         (
             "electrical_heading",
             r"(?m)^[ \t]*(?:(?:verslag|controle|keuring).{0,50}elektrische installatie"
-            r"|rapport de contrôle\s+de l['’]installation électrique)\b",
+            r"|rapport\s+de\s+contr[ôo]le\s+de\s+l['’]installation\s+[ée]lectrique)\b",
             0.6,
         ),
         ("arei_marker", r"\b(?:AREI|RGIE)\b|algemeen reglement op de elektrische", 0.2),
@@ -48,7 +50,26 @@ SIGNALS: dict[AnalysisKind, tuple[tuple[str, str, float], ...]] = {
         ),
     ),
 }
-CLASSIFIER_VERSION = "signals:2.4.0"
+CLASSIFIER_VERSION = "signals:2.4.1"
+
+
+def classification_text(page: TextPage) -> str:
+    # OCR sometimes replaces just the accented vowels. Require three independent
+    # same-page signals before relaxing the heading. Never repair extracted values.
+    text = page.text
+    if (
+        page.state == PageTextState.OCR_TEXT
+        and re.search(r"(?im)^[ \t]*RGIE\b", text)
+        and re.search(r"(?im)^[ \t]*adresse de l['’]installation[ \t]*:", text)
+        and re.search(r"(?im)^[ \t]*conclusion[ \t]*:[ \t]*(?:non[ \t]+)?conforme[ \t]*$", text)
+    ):
+        return re.sub(
+            r"(?im)^[ \t]*rapport\s+de\s+contr[a-zô]le\s+"
+            r"de\s+l['’]installation\s+[a-zé]lectrique\b",
+            "rapport de contrôle de l'installation électrique",
+            text,
+        )
+    return text
 
 
 def effective_kind(prediction: Classification, manual: AnalysisKind | None) -> AnalysisKind:
@@ -80,11 +101,7 @@ def classify(pages: PageText) -> Classification:
 
     # Character-limited pages; no filename, upstream metadata or AI signal.
     incomplete = any(page.state in UNREADABLE_PAGE_STATES for page in pages.pages)
-    readable = (
-        [page.text for page in pages.pages if page.text]
-        if incomplete
-        else [page.text for page in pages.pages]
-    )
+    readable = [classification_text(page) for page in pages.pages if not incomplete or page.text]
     text = unicodedata.normalize("NFKC", "\n".join(readable[:5])).replace("\u00ad", "")
     supporting_text = "\n".join(readable) if incomplete else text
     scored = []

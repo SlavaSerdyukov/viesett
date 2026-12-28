@@ -13,6 +13,10 @@ export function ConnectScreen() {
       <Brand />
       <h1>Your dossier is private.</h1>
       <p>Reconnect with the access token for this dossier to continue.</p>
+      <p>
+        If an upload was interrupted, check the document list after reconnecting
+        and select any missing PDFs again.
+      </p>
       <button
         ref={button}
         className="button"

@@ -57,6 +57,7 @@ class Settings(BaseSettings):
     preview_rate_limit_per_minute: int = Field(default=5, ge=1, le=30)
     browser_sessions_enabled: bool = False
     browser_cookie_secure: bool = True
+    development_session_namespace: str = Field(default="", pattern=r"^[a-z0-9-]{0,32}$")
     browser_session_hours: int = Field(default=8, ge=1, le=24)
     private_beta: bool = False
     application_workers: int = Field(
@@ -102,6 +103,8 @@ class Settings(BaseSettings):
 
     @model_validator(mode="after")
     def validate_safety(self) -> "Settings":
+        if self.environment == "production" and self.development_session_namespace:
+            raise ValueError("Development session namespaces are disabled in production")
         if self.ocr_executable is not None and not self.ocr_executable.is_absolute():
             raise ValueError("An absolute path to the configured local OCR worker is required")
         if self.ocr_executable and self.ocr_portable:

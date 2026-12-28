@@ -1619,6 +1619,44 @@ dialog label {
   display: none;
 }
 
+.buyer-summary {
+  border-left: 3px solid #546c53;
+  padding: 0.3rem 1rem;
+  margin: 1.3rem 0;
+}
+.buyer-summary p,
+.buyer-summary li,
+.print-document p {
+  margin: 0.35rem 0;
+}
+.buyer-summary h2,
+.print-document h3 {
+  margin-top: 0;
+}
+.print-document {
+  padding-block: 0.7rem;
+  border-top: 1px solid #bcc9b9;
+}
+.reading-stages {
+  font-size: 0.9rem;
+}
+@media print {
+  .print-document,
+  .notary-attachment,
+  .buyer-summary li,
+  .buyer-summary p {
+    break-inside: avoid-page;
+    overflow-wrap: anywhere;
+  }
+  .buyer-summary ol {
+    margin: 0.35rem 0;
+    padding-left: 1.2rem;
+  }
+  .buyer-summary {
+    line-height: 1.45;
+  }
+}
+
 @media print {
   .interactive-document-reference,
   .print-dossier .technical-check,
@@ -1760,16 +1798,44 @@ dialog label {
   .print-dossier .eyebrow {
     font-size: 8px;
   }
+  .print-dossier .requirements-deferred {
+    break-inside: avoid-page;
+  }
+  .print-dossier .requirements-deferred > summary {
+    break-after: avoid-page;
+  }
+  .notary-handoff > .brand {
+    margin: 0 0 12px;
+  }
+  .notary-handoff p {
+    margin: 3px 0;
+  }
+  .notary-handoff .notary-matter {
+    padding: 5px 0 6px;
+  }
+  .notary-handoff .notary-status {
+    padding-bottom: 5px;
+    margin-top: 9px;
+  }
+  .notary-handoff .notary-questions > ol > li {
+    padding: 2px 0;
+  }
+  .notary-handoff .source-appendix li {
+    margin-block: 1px;
+  }
+  .notary-handoff .source-appendix h3 {
+    margin-top: 5px;
+  }
   .notary-handoff {
     font-size: 12px;
-    line-height: 1.4;
+    line-height: 1.35;
   }
   .notary-handoff > h1 {
     font-size: 26px;
   }
   .notary-handoff h2 {
     font-size: 16px;
-    margin: 14px 0 7px;
+    margin: 11px 0 5px;
   }
   .notary-handoff h3 {
     font-size: 12px;
@@ -1783,5 +1849,20 @@ dialog label {
   .notary-handoff .source-appendix ul {
     columns: 2;
     column-gap: 24px;
+  }
+}
+
+.upload-progress li {
+  overflow-wrap: anywhere;
+  margin-block: 0.4rem;
+}
+
+.upload-progress .text-button {
+  margin: 0.5rem;
+}
+
+@media print {
+  .upload-progress {
+    display: none;
   }
 }

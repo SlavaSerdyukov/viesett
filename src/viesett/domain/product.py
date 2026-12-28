@@ -100,6 +100,7 @@ class DocumentSummaryResponse(Schema):
     extraction_quality: ExtractionQuality | None = None
     missing_fields: list[str] = Field(default_factory=list)
     association_note: str | None = None
+    association_signals: list[str] = Field(default_factory=list)
     next_action: str | None = None
     created_at: datetime
     processing_since: datetime | None = None

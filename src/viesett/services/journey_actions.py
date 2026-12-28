@@ -32,6 +32,10 @@ VARIANTS = {
     "COMMONLY_USED_PARTS": ("shared use", "gezamenlijk gebruikte delen"),
 }
 QUESTIONS = {
+    "electrical-conclusion": (
+        "Confirm the electrical inspection result",
+        "Bevestig het besluit van de elektrische keuring",
+    ),
     "electrical-works": ("Ask about electrical repairs", "Vraag naar elektrische herstellingen"),
     "electrical-purpose": ("Check the inspection purpose", "Controleer het doel van de keuring"),
     "electrical-transfer": ("Clarify the sale inspection", "Bespreek de verkoopkeuring"),
@@ -291,6 +295,12 @@ def suggestions(
                 for x in data.questions
                 if (kind == "SOIL_CERTIFICATE" and x.key == "soil-certificate")
                 or (kind == "EPC" and x.key.startswith("epc-copy:"))
+                or (kind == "ELECTRICAL_INSPECTION" and x.key == "electrical-conclusion")
+                or (
+                    kind == "ASBESTOS_CERTIFICATE"
+                    and x.key == "asbestos-certificate"
+                    and x.key not in consumed
+                )
             ),
             None,
         )

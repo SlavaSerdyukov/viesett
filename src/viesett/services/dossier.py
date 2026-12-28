@@ -452,7 +452,7 @@ async def dossier(
                 )
         if r and r.field_coverage:
             uncertain = [k for k, v in r.field_coverage.items() if v == "UNRELIABLE"]
-            if uncertain:
+            if uncertain and unreadable:
                 summary.append(
                     "Some headings or pages could not be read reliably. Check the original."
                 )
@@ -488,6 +488,7 @@ async def dossier(
                 association=str(assoc),
                 extraction_quality=quality,
                 missing_fields=missing,
+                association_signals=match_details.signals,
                 association_note=association_note(
                     kinds[d.id], match_details.model_copy(update={"status": assoc})
                 )
@@ -611,14 +612,39 @@ async def dossier(
                 observation=f.provenance.observation,
             )
         )
-    supported_epcs = [
-        d
-        for d in summaries
-        if d.kind == "EPC"
-        and d.id not in superseded
-        and (analysis := runs.get(d.id)) is not None
-        and analysis.status == "READY"
-    ]
+
+    def current_copies(kind: str) -> list[DocumentSummaryResponse]:
+        return [
+            d
+            for d in summaries
+            if d.kind == kind
+            and d.id not in superseded
+            and d.id not in hidden
+            and d.status == "ANALYZED"
+            and d.analysis_id
+            and d.can_view
+        ]
+
+    for family, missing_key, question_key in (
+        ("ELECTRICAL_INSPECTION", "conforming", "electrical-conclusion"),
+        ("ASBESTOS_CERTIFICATE", "variant", "asbestos-certificate"),
+    ):
+        matched_docs = [d for d in current_copies(family) if d.association == "MATCHED"]
+        if question_key in requests:
+            continue
+        if any(
+            not doc.unreadable_pages
+            and any(str(f["key"]).endswith("." + missing_key) for f in runs[doc.id].fields)
+            for doc in matched_docs
+        ):
+            continue
+        for doc in matched_docs:
+            request(
+                requests,
+                question_key,
+                [CitationResponse(kind="DOCUMENT", label=doc.display_name, document_id=doc.id)],
+            )
+    supported_epcs = current_copies("EPC")
     if not any(d.association == "MATCHED" and not d.missing_fields for d in supported_epcs):
         for document in supported_epcs:
             if selection := epc_request(document):

@@ -27,6 +27,15 @@ def address_parts(value: str) -> tuple[str, str, str | None, str] | None:
     return normalize(street), normalize(number), normalize(box) if box else None, postal
 
 
+def short_reference(value: str) -> str | None:
+    parts = re.fullmatch(
+        r"AFDELING\s+\d{1,5}\s+SECTIE\s+([A-Z])\s+PERCEELNUMMER\s+"
+        r"(\d{4}/\d{2}[A-Z_0]\d{3})",
+        value.upper(),
+    )
+    return parts[1] + parts[2] if parts else None
+
+
 def flood_parcel_references(fields: list[ExtractedField]) -> tuple[set[str], bool]:
     """Assemble a key only from explicit, independently labelled components."""
     references = {
@@ -36,13 +45,9 @@ def flood_parcel_references(fields: list[ExtractedField]) -> tuple[set[str], boo
     if len(references) != 1 or len(divisions) != 1:
         return set(), bool(references and len(divisions) > 0) or len(references) > 1
     division = next(iter(divisions))
-    components = re.fullmatch(
-        r"AFDELING\s+\d{1,5}\s+SECTIE\s+([A-Z])\s+PERCEELNUMMER\s+"
-        r"(\d{4}/\d{2}[A-Z_0]\d{3})",
-        next(iter(references)),
-    )
+    components = short_reference(next(iter(references)))
     if components and re.fullmatch(r"[0-9]{5}", division):
-        return {division + components[1] + components[2]}, False
+        return {division + components}, False
     return set(), True
 
 
@@ -66,6 +71,23 @@ def associate(fields: list[ExtractedField], snapshot: PropertySnapshot) -> Assoc
     boxes = {normalize(str(f.value)) for f in fields if f.key.endswith(".box_number")}
     statuses = []
     signals = []
+    short = {
+        part
+        for f in fields
+        if f.key == "document.flood.parcel_section_number"
+        and (part := short_reference(str(f.value)))
+    }
+    if short and comparison and not short <= {p[5:] for p in comparison}:
+        ambiguous = True
+    if flood and not comparison and len(short) == 1 and not ambiguous:
+        candidates = [p for p in official_parcels if p[5:] in short]
+        if len(candidates) == 1:
+            signals.append("section_number_only")
+        elif len(candidates) > 1:
+            ambiguous = True
+        elif official_parcels:
+            signals.append("different_section_number")
+            statuses.append(AssociationStatus.MISMATCH)
     if comparison and official_parcels:
         statuses.append(
             AssociationStatus.MATCHED
@@ -79,6 +101,8 @@ def associate(fields: list[ExtractedField], snapshot: PropertySnapshot) -> Assoc
             if matched
             else "different_capakey"
         )
+        if flood and matched and len(matched) < len(official_parcels):
+            signals.append("partial_parcel_coverage")
     elif any(f.key == "document.flood.parcel_section_number" for f in fields):
         signals.append(
             "ambiguous_cadastral_reference" if ambiguous else "short_cadastral_reference"
@@ -117,9 +141,14 @@ def associate(fields: list[ExtractedField], snapshot: PropertySnapshot) -> Assoc
     if boxes and boxes != {normalize(address.box_number or "")}:
         statuses.append(AssociationStatus.MISMATCH)
         signals.append("different_explicit_box")
-    if ambiguous and statuses:
+    if ambiguous:
+        if statuses:
+            statuses.append(AssociationStatus.POSSIBLE_MATCH)
+        if "ambiguous_cadastral_reference" not in signals:
+            signals.append("ambiguous_cadastral_reference")
+    elif "short_cadastral_reference" in signals and AssociationStatus.MATCHED in statuses:
+        # A street address does not prove which cadastral division is printed.
         statuses.append(AssociationStatus.POSSIBLE_MATCH)
-        signals.append("ambiguous_cadastral_reference")
     status = AssociationStatus.UNVERIFIED
     if AssociationStatus.MISMATCH in statuses:
         status = AssociationStatus.MISMATCH

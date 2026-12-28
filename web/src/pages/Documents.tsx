@@ -3,7 +3,7 @@ import { Link } from "react-router-dom";
 import { useQueryClient } from "@tanstack/react-query";
 import { ArrowUpRight, Upload, FileText } from "lucide-react";
 import { api } from "../api";
-import { useAccess } from "../access";
+import { useBatch, UploadProgress } from "./UploadProgress";
 import {
   Badge,
   Busy,
@@ -39,47 +39,16 @@ export function Documents({
     if (completedAction && !document.querySelector("dialog[open]"))
       uploadedHeading.current?.focus();
   }, [completedAction]);
-  const access = useAccess(),
-    client = useQueryClient(),
+  const client = useQueryClient(),
     [busy, setBusy] = useState(false),
     [error, setError] = useState<unknown>(null),
     [removing, setRemoving] = useState<DocumentSummaryResponse | null>(null),
     [draft, setDraft] = useState<string | null>(null);
-  async function upload(files: FileList | null) {
-    if (!files?.length) return;
-    const list = Array.from(files);
-    if (
-      list.some(
-        (f) => f.size > maxBytes || !f.name.toLowerCase().endsWith(".pdf"),
-      )
-    ) {
-      setError(
-        new Error(
-          `Choose PDF files up to ${Math.floor(maxBytes / 1024 / 1024)} MB each.`,
-        ),
-      );
-      return;
-    }
-    access.uploads(async () => {
-      setBusy(true);
-      setError(null);
-      try {
-        for (const file of list)
-          client.setQueryData(
-            ["dossier", data.workspace.id],
-            await api.upload(data.workspace.id, file),
-          );
-      } catch (e) {
-        setError(e);
-      } finally {
-        setBusy(false);
-        await client.invalidateQueries({
-          queryKey: ["dossier", data.workspace.id],
-        });
-        setCompletedAction((previous) => previous + 1);
-      }
-    });
-  }
+  const batch = useBatch(data.workspace.id, maxBytes, setBusy, () => {
+    setError(null);
+    setCompletedAction((previous) => previous + 1);
+  });
+  const upload = batch.start;
   async function change(did: string, kind?: string) {
     setBusy(true);
     setError(null);
@@ -144,6 +113,11 @@ export function Documents({
           }}
         />
       </label>
+      <UploadProgress
+        batch={batch}
+        nl={nl}
+        disabled={busy || batch.reviewing}
+      />
       {busy && <Busy>Updating documents…</Busy>}
       <ErrorMessage error={error} />
       <section className="panel">
@@ -171,7 +145,11 @@ export function Documents({
             Generate request <ArrowUpRight size={15} />
           </button>
         </div>
-        <Requirements items={data.requirements} />
+        <Requirements
+          items={data.requirements}
+          documents={data.documents}
+          nl={nl}
+        />
       </section>
       <h2 className="group-title" tabIndex={-1} ref={uploadedHeading}>
         {nl ? "Geüploade documenten" : "Uploaded documents"}{" "}
@@ -225,6 +203,7 @@ export function Documents({
                 doc={d}
                 requirements={data.requirements}
                 nl={nl}
+                data={data}
               />
               {!nl && d.association_note && <p>{d.association_note}</p>}
               {d.status === "PROCESSING_FAILED" &&
@@ -247,9 +226,20 @@ export function Documents({
                     . Important information may still be missing.
                   </p>
                 )}
-              {d.summary.map((s) => (
-                <p key={s}>{s}</p>
-              ))}
+              {d.summary
+                .filter(
+                  () =>
+                    !nl ||
+                    ![
+                      "EPC",
+                      "ASBESTOS_CERTIFICATE",
+                      "ELECTRICAL_INSPECTION",
+                      "FLOOD_REPORT",
+                    ].includes(d.kind),
+                )
+                .map((s) => (
+                  <p key={s}>{s}</p>
+                ))}
               {d.status === "OCR_REQUIRED" && (
                 <p>
                   Viesett could not read enough text to identify or extract
@@ -265,7 +255,11 @@ export function Documents({
                   d.extraction_quality === "PARTIAL") && (
                   <>
                     {d.status === "UNKNOWN" ? (
-                      <p>We couldn't confidently identify this document.</p>
+                      <p>
+                        {nl
+                          ? "We konden het documenttype niet bepalen. Ook na tekstherkenning kan de titel onleesbaar zijn. Controleer het origineel of kies hieronder het juiste type."
+                          : "We couldn't confidently identify this document. Even after text recognition, the heading may be unclear. Check the original or choose its type below."}
+                      </p>
                     ) : (
                       <p>
                         If the type is wrong, correct it to read the PDF again.

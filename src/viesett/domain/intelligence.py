@@ -6,6 +6,7 @@ from uuid import UUID
 from pydantic import Field, JsonValue
 
 from viesett.domain.base import Schema
+from viesett.domain.types import EpcLabel
 
 
 class AnalysisKind(StrEnum):
@@ -97,6 +98,7 @@ class TextPage(Schema):
     text: str
     state: PageTextState = PageTextState.NATIVE_TEXT
     ocr_attempted: bool = False
+    scale_label: EpcLabel | None = None
     failure_code: str | None = None
 
 

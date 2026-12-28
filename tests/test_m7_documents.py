@@ -255,7 +255,7 @@ async def test_ready_document_with_old_parser_can_be_read_again(
     before = (await analysis_client.get(f"/api/v1/workspaces/{wid}/dossier")).json()
     assert before["documents"][0]["can_retry"]
     updated = (await analyze(analysis_client, wid, did)).json()
-    assert updated["id"] != first["id"] and updated["parser_version"] == "electrical:2.1.0"
+    assert updated["id"] != first["id"] and updated["parser_version"] == "electrical:2.2.0"
     history = (
         await analysis_client.get(
             f"/api/v1/workspaces/{wid}/documents/{did}/analysis?include_history=true"

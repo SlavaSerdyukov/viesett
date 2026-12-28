@@ -21,8 +21,9 @@ export function PrintActions({
         </button>
       </div>
       <p className="print-help">
-        For a clean PDF, disable “Headers and footers” in your browser print
-        settings.
+        Before sharing, disable “Headers and footers” in the browser print
+        settings. Check the preview for a private URL. Zet ‘Kop- en voetteksten’
+        uit en controleer het afdrukvoorbeeld op privélinks.
       </p>
     </div>
   );

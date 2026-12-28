@@ -246,6 +246,12 @@ def evaluate(context: RuleContext) -> RuleResult:
             presence = Presence.OCR_REQUIRED
         elif docs:
             presence = Presence.UNUSABLE
+        if (
+            kind == AnalysisKind.EPC
+            and len({label.value for d in valid if (label := d.one("label"))}) > 1
+        ):
+            presence = Presence.UNUSABLE
+            reason += " Conflicting current EPC labels require review."
         if kind == AnalysisKind.SOIL_CERTIFICATE:
             covered = {str(f.value) for d in valid for f in d.fields.get("parcel.capakey", ())}
             missing = sorted(context.parcels - covered)
@@ -274,7 +280,9 @@ def evaluate(context: RuleContext) -> RuleResult:
                 "EXPIRED"
                 if presence == Presence.EXPIRED
                 else "EXPLICIT_CURRENT"
-                if valid and all(d.one("valid_until") for d in valid)
+                if presence == Presence.PRESENT
+                and valid
+                and all(d.one("valid_until") for d in valid)
                 else "UNVERIFIED"
             ),
             reason=(

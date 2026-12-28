@@ -192,6 +192,18 @@ GAPS = {
         "No reliable value is available in this selection.",
         "Deze selectie bevat geen betrouwbare waarde.",
     ),
+    "label_unknown": (
+        "The EPC label of this property cannot be confirmed from the available evidence.",
+        "Het EPC-label van dit pand kan met de beschikbare informatie niet worden bevestigd.",
+    ),
+    "mismatch": (
+        "An uploaded document covers another property or unit. It cannot meet this requirement.",
+        "Een document gaat over een ander pand of een andere eenheid en voldoet hier niet.",
+    ),
+    "document_only": (
+        "Document contents only. These details do not establish facts about this property.",
+        "Dit staat enkel in het vermelde document. Het bevestigt geen feiten over dit pand.",
+    ),
     "unconfirmed": (
         "The property match is unconfirmed. These values describe only the report.",
         "De koppeling aan het pand is onbevestigd. De waarden gelden enkel voor het verslag.",
@@ -519,6 +531,14 @@ def render(view: Snapshot, selection: Selection, plan: Plan, *, simulated: bool)
         )[nl]
     else:
         summary = explain(by_ref[plan.references[0]], nl)
+    for primary in ("general.document_only", "epc.label_unknown"):
+        if primary in brief.gaps:
+            summary = GAPS[primary.split(".")[1]][nl]
+            gaps = [line for line in gaps if not line.endswith(summary)]
+            if primary == "general.document_only":
+                for claim in claims:
+                    claim.text = ("Document only · ", "Enkel document · ")[nl] + claim.text
+            break
     if not gaps and not claims:
         gaps.append(
             ("No decisive evidence for this question.", "Geen sluitend bewijs voor deze vraag.")[nl]

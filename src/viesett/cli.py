@@ -8,6 +8,7 @@ from viesett.db.session import create_engine, session_factory
 from viesett.integrations.smoke import live_source_smoke
 from viesett.services.auth import provision_account
 from viesett.services.deletion import purge_archived, purge_objects
+from viesett.services.product_actions import purge_creations
 from viesett.storage.private import LocalPrivateStorage
 
 
@@ -29,6 +30,8 @@ async def run(command: str, settings: Settings) -> None:
                 # Explicit, one-time credential issuance to the terminal, never application logs.
                 print(json.dumps({"account_id": str(account.id), "token": token}))
             else:
+                await purge_creations(db)
+                await db.commit()
                 await purge_assistant(db, settings)
                 storage = LocalPrivateStorage(settings.storage_root)
                 archived = await purge_archived(db, storage, settings.archived_retention_days)

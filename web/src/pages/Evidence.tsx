@@ -1,14 +1,14 @@
 import { Citations, Empty, PageIntro } from "../components";
 import { Exposure } from "./CoOwnership";
 import type { DossierSnapshotResponse as Dossier } from "../contracts";
-import { date } from "../copy";
+import { associationLabel, date } from "../copy";
 import { EvidenceSourceDetails, referenceFact } from "../EvidenceSourceDetails";
 export function Evidence({ data }: { data: Dossier }) {
   return (
     <>
       <PageIntro
         title="Follow the facts to their source"
-        description="Current facts from official records, uploaded documents and explicit derivations. Historical details remain in your private export."
+        description="Source observations from official records, uploaded documents and explicit derivations. Printed values alone do not confirm a fact about this property. Historical details remain in your private export."
       />
       {(["OFFICIAL", "DOCUMENTED", "INFERRED", "UNVERIFIED"] as const).map(
         (authority) => {
@@ -28,6 +28,24 @@ export function Evidence({ data }: { data: Dossier }) {
                 <div className="evidence-row" key={e.id}>
                   <div>
                     <strong>{referenceFact(e)?.title ?? e.label}</strong>
+                    {e.sources.map((s) => {
+                      if (!s.document_id) return null;
+                      const doc = data.documents.find(
+                        (d) => d.id === s.document_id,
+                      );
+                      const association = data.property.stale
+                        ? "UNVERIFIED"
+                        : (doc?.association ?? "UNVERIFIED");
+                      return (
+                        <p className="small" key={s.document_id}>
+                          {association === "MATCHED"
+                            ? "Printed in a matching document"
+                            : "Document only · " +
+                              associationLabel(association) +
+                              " · Not confirmed for this property"}
+                        </p>
+                      );
+                    })}
                     {!referenceFact(e) && <p>{e.value}</p>}
                     <Citations sources={e.sources} wid={data.workspace.id} />
                     <EvidenceSourceDetails evidence={e} />

@@ -111,6 +111,10 @@ async def intake(chat: SimpleNamespace, *pages: str) -> str:
 async def ready(chat: SimpleNamespace, db: AsyncSession) -> SimpleNamespace:
     chat.processor = await enable(chat, db)
     chat.base = "/api/v1/workspaces/" + await workspace(chat.client)
+    resolved = await chat.client.post(
+        chat.base + "/property-resolution", json={"query": "Teststraat 42, 9000 Gent"}
+    )
+    assert resolved.is_success
     chat.doc = await intake(chat, ELECTRICAL)
     chat.url = chat.base + "/assistant/conversations"
     chat.one = chat.url + "/" + (await chat.client.post(chat.url, json={})).json()["id"]

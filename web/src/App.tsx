@@ -274,7 +274,13 @@ export function App() {
         </Modal>
       )}
       {policies && (
-        <Modal title="Before adding documents" close={() => setPolicies(null)}>
+        <Modal
+          title="Before adding documents"
+          close={() => {
+            setPolicies(null);
+            setAfterPolicy(null);
+          }}
+        >
           <p>
             Upload only property documents you are entitled to provide. Avoid
             personal identity documents, private banking, health information and
@@ -316,6 +322,7 @@ export function App() {
                 ))
                   await api.acknowledge(p.id);
                 setPolicies(null);
+                setAfterPolicy(null);
                 if (afterPolicy) await afterPolicy();
               })
             }

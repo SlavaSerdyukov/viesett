@@ -190,7 +190,10 @@ it("opens a selected preview as a private dossier after connecting", async () =>
   expect(
     await screen.findByRole("heading", { name: "Dossier completeness" }),
   ).toBeVisible();
-  expect(api.create).toHaveBeenCalledWith({ query: "Teststraat" });
+  expect(api.create).toHaveBeenCalledWith(
+    { query: "Teststraat" },
+    expect.stringMatching(/^[0-9a-f-]{36}$/),
+  );
 });
 it("shows transparent completeness counts, conditional exclusions and a separate meaning from risk", () => {
   mount(
@@ -634,4 +637,40 @@ it("shows an unsupported result after successful background execution", async ()
     screen.getByText("Unsupported document", { exact: true }),
   ).toBeVisible();
   expect(screen.queryByRole("button", { name: "Retry reading" })).toBeNull();
+});
+
+it("keeps a foreign label tied to its source in Evidence and print", async () => {
+  const d = data();
+  const doc = d.documents.find((x) => x.kind === "EPC")!;
+  doc.association = "MISMATCH";
+  doc.summary = ["Printed foreign grade Z"];
+  const fact = d.evidence.find((x) => x.key === "document.epc.label")!;
+  fact.value = "Printed foreign grade Z";
+  await page("evidence", d);
+  const printed = await screen.findByText("Printed foreign grade Z");
+  expect(printed.parentElement).toHaveTextContent(
+    "Document only · May relate to a different property · Not confirmed for this property",
+  );
+  const print = mount(<PrintDossier data={d} />);
+  expect(print.container).toHaveTextContent(
+    "Document only. These details are not confirmed for this property. Printed foreign grade Z",
+  );
+});
+
+it("keeps selected files pending if policy retrieval fails before any upload", async () => {
+  vi.spyOn(api, "policies").mockRejectedValue(new Error("Service unavailable"));
+  const submit = vi.spyOn(api, "upload");
+  await page("documents");
+  await userEvent.upload(
+    screen.getByLabelText("Upload property PDFs"),
+    new File(["%PDF-demo"], "pending.pdf", { type: "application/pdf" }),
+  );
+  await screen.findByText("Service unavailable");
+  expect(screen.getByText("pending.pdf").parentElement).toHaveTextContent(
+    "Not yet uploaded",
+  );
+  expect(
+    screen.getByRole("button", { name: "Retry outstanding uploads" }),
+  ).toBeEnabled();
+  expect(submit).not.toHaveBeenCalled();
 });

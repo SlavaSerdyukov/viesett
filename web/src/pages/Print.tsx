@@ -10,7 +10,16 @@ import { PrintActions, PrintDisclaimer } from "../PrintActions";
 import { SourceAppendix } from "../SourceCitations";
 import { fullDossierSources, importantFindings } from "../print-presentation";
 import { contextSummary } from "../TransactionContext";
-export function PrintDossier({ data }: { data: Dossier }) {
+import { BuyerSummary } from "./BuyerSummary";
+import { fulfilment, observations, parcelNote } from "../document-review";
+import { matchNL, readingNL } from "./DocumentQuality";
+export function PrintDossier({
+  data,
+  nl = false,
+}: {
+  data: Dossier;
+  nl?: boolean;
+}) {
   const findings = [
     ...importantFindings(data),
     ...data.findings.filter((finding) => finding.severity === "INFO"),
@@ -36,6 +45,7 @@ export function PrintDossier({ data }: { data: Dossier }) {
         {date(data.evaluation_date)} · Dossier updated {date(data.last_updated)}
       </p>
       <PropertyFacts property={data.property} />
+      <BuyerSummary data={data} nl={nl} />
       <Completeness value={data.completeness} />
       <h2>Findings and open questions</h2>
       {findings.length ? (
@@ -46,16 +56,60 @@ export function PrintDossier({ data }: { data: Dossier }) {
         <p>No current findings from the information analyzed so far.</p>
       )}
       <h2>Document checklist</h2>
-      <Requirements items={data.requirements} interactive={false} />
+      <Requirements
+        items={data.requirements}
+        interactive={false}
+        documents={data.documents}
+        nl={nl}
+      />
       <h2>Documents supplied</h2>
-      {data.documents.map((d) => (
-        <p key={d.id}>
-          {d.display_name || d.filename} ·{" "}
-          {documentReadingStatus(d.status, d.extraction_quality)} ·{" "}
-          {associationLabel(d.association)}. {d.summary.join(" · ")}{" "}
-          {d.association_note} {d.next_action}
-        </p>
-      ))}
+      {data.documents.map((d) => {
+        const { lines, pages } = observations(data, d, nl);
+        const covered = fulfilment(d, data.requirements, nl);
+        const note = parcelNote(d, nl);
+        const documentOnly = d.association !== "MATCHED" || data.property.stale;
+        const showOriginal =
+          documentOnly &&
+          d.can_view &&
+          d.status === "ANALYZED" &&
+          d.summary.length > 0;
+        const original = showOriginal
+          ? (nl
+              ? "Alleen op het document. Niet bevestigd voor dit pand. "
+              : "Document only. These details are not confirmed for this property. ") +
+            d.summary.join(" · ")
+          : null;
+        return (
+          <article className="print-document" key={d.id}>
+            <h3>
+              {d.display_name || (nl ? "Document" : "Supplied file")}
+              {!!pages.size &&
+                " · p. " + [...pages].sort((a, b) => a - b).join(", ")}
+            </h3>
+            <p>
+              {nl
+                ? readingNL(d)
+                : documentReadingStatus(d.status, d.extraction_quality)}{" "}
+              · {nl ? matchNL(d) : associationLabel(d.association)}
+            </p>
+            {original ? (
+              <p>{original}</p>
+            ) : (
+              lines.map((line) => <p key={line}>{line}</p>)
+            )}
+            {!documentOnly &&
+              d.summary
+                .filter(
+                  (s) =>
+                    !lines.length || /^(Issue date|Printed validity):/.test(s),
+                )
+                .map((s) => <p key={s}>{s}</p>)}
+            {note && <p>{note}</p>}
+            {covered && <p>{covered}</p>}
+            {d.next_action && !nl && <p>{d.next_action}</p>}
+          </article>
+        );
+      })}
       {!!data.context_answers?.length && (
         <section>
           <h2>Buyer-provided transaction context · Unverified</h2>
@@ -65,7 +119,7 @@ export function PrintDossier({ data }: { data: Dossier }) {
         </section>
       )}
       {data.co_ownership && <CoOwnership co={data.co_ownership} data={data} />}
-      <Questions data={data} />
+      <Questions data={data} nl={nl} />
       <SourceAppendix data={data} sources={fullDossierSources(data)} />
       <PrintDisclaimer />
     </main>

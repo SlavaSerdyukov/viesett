@@ -204,3 +204,15 @@ it("preserves every important matter in larger inputs and exposes upstream proje
     screen.getByRole("heading", { name: "Extra matter 24" }),
   ).toBeVisible();
 });
+
+it("labels mismatches without printing foreign conclusions in the notary handoff", () => {
+  const d = structuredClone(fixture);
+  const doc = d.documents.find((x) => x.kind === "EPC")!;
+  doc.association = "MISMATCH";
+  doc.summary = ["Printed foreign grade Z"];
+  const output = mount(d);
+  expect(output.container).toHaveTextContent(
+    "May relate to a different property",
+  );
+  expect(output.container).not.toHaveTextContent("Printed foreign grade Z");
+});

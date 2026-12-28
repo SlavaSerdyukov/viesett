@@ -131,7 +131,13 @@ def create_app(
             allow_origins=config.web_origins,
             allow_credentials=config.browser_sessions_enabled,
             allow_methods=["GET", "POST", "PATCH", "DELETE"],
-            allow_headers=["Authorization", "Content-Type", "X-Filename", "X-CSRF-Token"],
+            allow_headers=[
+                "Authorization",
+                "Content-Type",
+                "X-Filename",
+                "X-CSRF-Token",
+                "Idempotency-Key",
+            ],
         )
     app.add_middleware(SecurityMiddleware, settings=config, limiter=limits)
 

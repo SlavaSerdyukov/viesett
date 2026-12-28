@@ -14,7 +14,15 @@ from viesett.db.models import Account, ApiToken, utcnow
 
 
 def cookie_name(settings: Settings) -> str:
-    return "__Host-viesett-session" if settings.browser_cookie_secure else "viesett-session"
+    name = "__Host-viesett-session" if settings.browser_cookie_secure else "viesett-session"
+    scope = settings.development_session_namespace
+    return f"{name}-{scope}" if scope else name
+
+
+def session_digest(secret: str, settings: Settings) -> str:
+    scope = settings.development_session_namespace
+    scoped = f"{scope}:{secret}" if scope else secret
+    return hashlib.sha256(scoped.encode()).hexdigest()
 
 
 def require_origin(request: Request, settings: Settings) -> None:
@@ -37,7 +45,7 @@ async def current_session(db: AsyncSession, request: Request, settings: Settings
         )
         .join(Account, Account.id == BrowserSession.user_id)
         .where(
-            BrowserSession.secret_hash == hashlib.sha256(secret.encode()).hexdigest(),
+            BrowserSession.secret_hash == session_digest(secret, settings),
             BrowserSession.expires_at > utcnow(),
             BrowserSession.revoked_at.is_(None),
             ApiToken.expires_at > utcnow(),
@@ -88,7 +96,7 @@ async def exchange(
     row = BrowserSession(
         user_id=authority.user_id,
         api_token_id=authority.id,
-        secret_hash=hashlib.sha256(secret.encode()).hexdigest(),
+        secret_hash=session_digest(secret, settings),
         csrf_token=secrets.token_urlsafe(32),
         expires_at=expires,
     )

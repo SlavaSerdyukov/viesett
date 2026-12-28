@@ -45,3 +45,14 @@ Record pass, fail or pending plus a short reason in the final column. A human mu
 ## Closeout
 
 Record disagreements by stage, expected versus actual outcome, whether an incorrect requirement was confirmed and any buyer misunderstanding. Stop acceptance on cross-workspace visibility, false confirmation, stale factual advice or disclosure in print. Check owner-only export and deletion with test data. Purge test objects through the application lifecycle, remove downloaded files, print previews and private temporary evaluation directories under the agreed schedule. Verify that the retained report contains only authorized aggregates. Leave outstanding items pending until an operator records the actual observations.
+
+## M11.1 supplementary checks
+
+Keep these observations with the same private operator record. Use only disposable synthetic dossiers. See [local session isolation](sessions.md#two-local-instances-on-one-computer) and [hotfix verification and rollout](../implementation-report-m11-1.md).
+
+|Step|Operator exercise|Actual observation|
+|---|---|---|
+|B6|In an empty dossier upload `scan-fr.pdf`. Confirm the electrical type, the negative conclusion on page 1 and the incomplete date or reference. Compare the original in the viewer. Recognition alone cannot establish compliance.| |
+|B7|In Documents choose two different valid synthetic PDFs around an invalid PDF. Confirm a result per file, the third upload and a partial summary. Retry or replace the failed item. Check for duplicate rows. During an offline interruption check the pending list. After reload reselect only missing files.| |
+|C3|In a clean Teststraat 42 dossier upload only `conflict.pdf` and `wrong.pdf`. Ask “What is the EPC label?” and “Wat is het EPC-label?”. Expect no confirmed letter. Ask “What does the mismatched EPC say?” and check that E appears only as a statement in another property's document. Compare Evidence, Findings, Overview, Journey and both print views.| |
+|G3|Open two isolated instances. Sign in, reload both, log out in one and check the other. On an interrupted create, retry on the same form without editing the input. Verify one dossier. Check My dossiers before beginning a fresh attempt.| |

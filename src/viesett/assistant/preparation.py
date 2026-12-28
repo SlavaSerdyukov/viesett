@@ -149,6 +149,17 @@ def prepare(
 ) -> Prepared | None:
     clean = prepare_question(question)
     brief = selection.brief
+    for source in selection.sources.values():
+        if source.document_id and (
+            source.association == "MISMATCH"
+            or source.document_id in view.ineligible
+            or view.data.property.stale
+            or (
+                source.association != "MATCHED"
+                and ("general.document_only" not in brief.gaps or brief.intent == "method")
+            )
+        ):
+            return None
     if not clean or brief.intent in {"legal", "unsupported", "clarify"} or not brief.observations:
         return None
     sources = {}
@@ -168,7 +179,9 @@ def prepare(
                 ref=ref,
                 field=fact.field,
                 value="PRESENT"
-                if fact.ref in selection.local or fact.field == "co.share"
+                if fact.ref in selection.local
+                or fact.field == "co.share"
+                or (source.document_id and source.association != "MATCHED")
                 else fact.value,
                 authority=fact.authority,
                 relationship=fact.relationship,

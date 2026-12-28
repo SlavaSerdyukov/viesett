@@ -1,12 +1,18 @@
+import asyncio
+from datetime import UTC, datetime, timedelta
+from hashlib import sha256
 from uuid import UUID
 
+from fastapi import HTTPException
+from sqlalchemy import delete, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from viesett.api.dependencies import Runtime
-from viesett.db.models import PropertyWorkspace
-from viesett.db.product_models import DemoWorkspace
+from viesett.db.models import Account, PropertyWorkspace, utcnow
+from viesett.db.product_models import DemoWorkspace, DossierCreation
+from viesett.db.property_models import PropertyResolution
 from viesett.domain.intelligence import AnalyzeRequest
-from viesett.domain.property import ResolutionRequest
+from viesett.domain.property import ResolutionRequest, ResolutionStatus
 from viesett.domain.types import DocumentKind
 from viesett.services.document_analysis import analyze_document
 from viesett.services.document_jobs import enqueue
@@ -15,15 +21,75 @@ from viesett.services.property_resolution import resolve_property
 from viesett.services.public_enrichment import refresh_enrichment
 
 
+async def purge_creations(db: AsyncSession) -> None:
+    await db.execute(delete(DossierCreation).where(DossierCreation.expires_at <= utcnow()))
+
+
+def creation_expiry(attempt: UUID) -> datetime:
+    # A time-bound UUID prevents replays after the last tombstone has been purged.
+    now = utcnow()
+    issued_ms = attempt.int >> 80
+    if attempt.version != 7 or issued_ms > int((now + timedelta(minutes=5)).timestamp() * 1000):
+        raise HTTPException(422, "Use a current UUIDv7 creation key")
+    expires = datetime.fromtimestamp(issued_ms / 1000, UTC) + timedelta(hours=24)
+    if expires <= now:
+        raise HTTPException(410, "Creation attempt expired")
+    return expires
+
+
 async def create_dossier(
-    db: AsyncSession, user: UUID, data: ResolutionRequest, context: Runtime
+    db: AsyncSession,
+    user: UUID,
+    data: ResolutionRequest,
+    context: Runtime,
+    attempt: UUID | None = None,
 ) -> UUID:
+    if attempt is not None:
+        # Serialize only the reservation. resolve_property commits before any network I/O.
+        await db.execute(select(Account.id).where(Account.id == user).with_for_update())
+        expiry = creation_expiry(attempt)
+        digest = sha256(attempt.bytes + data.model_dump_json().encode()).hexdigest()
+        receipt = await db.get(DossierCreation, (user, attempt))
+        if receipt:
+            if receipt.payload_hash != digest:
+                raise HTTPException(409, "Creation key already used for another request")
+            if receipt.workspace_id is None:
+                raise HTTPException(410, "Dossier deleted")
+            wid = receipt.workspace_id
+            await db.commit()
+            # A concurrent replay can see the reservation during official I/O.
+            # Poll without holding a connection, bounded by one source operation.
+            loop = asyncio.get_running_loop()
+            deadline = loop.time() + context.settings.source_operation_timeout
+            delay = 0.05
+            while loop.time() < deadline:
+                status = await db.scalar(
+                    select(PropertyResolution.status).where(
+                        PropertyResolution.workspace_id == wid, PropertyResolution.generation == 1
+                    )
+                )
+                await db.commit()
+                if status != ResolutionStatus.IN_PROGRESS:
+                    break
+                await asyncio.sleep(min(delay, max(0, deadline - loop.time())))
+                delay = min(delay * 2, 0.5)
+            return wid
+        await purge_creations(db)
     workspace = PropertyWorkspace(owner_user_id=user)
     db.add(workspace)
     await db.flush()
     if context.settings.demo_mode:
         db.add(DemoWorkspace(workspace_id=workspace.id))
-    await db.commit()
+    if attempt is not None:
+        db.add(
+            DossierCreation(
+                owner_user_id=user,
+                attempt=attempt,
+                workspace_id=workspace.id,
+                payload_hash=digest,
+                expires_at=expiry,
+            )
+        )
     # Independent official relationship validation; no client result is trusted.
     await resolve_property(db, user, workspace.id, data, context.sources, context.settings)
     return workspace.id

@@ -482,7 +482,9 @@ async def ask(
     if not workflow and (prepared or gate.mode == "openai"):
         await acknowledged(db, user, gate, data)
     simulated = gate.mode == "simulated"
-    local = gate.mode in {"deterministic", "contextual"}
+    local = gate.mode in {"deterministic", "contextual"} or (
+        gate.mode == "openai" and "general.document_only" in brief.gaps
+    )
     plan = local_plan(brief)
     answer = render(view, selection, plan, simulated=simulated)
     answer.origin = "simulation" if simulated else "local"

@@ -11,7 +11,7 @@ import {
   FolderOpen,
   ChevronRight,
 } from "lucide-react";
-import { api, type Selection } from "../api";
+import { api, ApiError, type Selection } from "../api";
 import { useAccess } from "../access";
 import { DeleteDossier } from "../DeleteDossier";
 import { Brand, Busy, ErrorMessage, Badge, PropertyFacts } from "../components";
@@ -20,6 +20,20 @@ import type {
   DossierSnapshotResponse as Dossier,
   ListingPreview,
 } from "../contracts";
+// UUIDv7 carries an expiry anchor. All non-time payload bits come from Web Crypto.
+function newCreationKey() {
+  const bytes = crypto.getRandomValues(new Uint8Array(16));
+  const now = Date.now();
+  for (let i = 0; i < 6; i++) bytes[5 - i] = Math.floor(now / 256 ** i) & 255;
+  bytes[6] = 0x70 | (bytes[6] & 15);
+  bytes[8] = 0x80 | (bytes[8] & 63);
+  return Array.from(
+    bytes,
+    (b, i) =>
+      ([4, 6, 8, 10].includes(i) ? "-" : "") + b.toString(16).padStart(2, "0"),
+  ).join("");
+}
+
 export function Start({
   demo,
   listingLinks = false,
@@ -34,6 +48,24 @@ export function Start({
   const [listing, setListing] = useState<ListingPreview | null>(null);
   const queryClient = useQueryClient();
   const previewRequest = useRef(0);
+  const attempt = useRef<{ payload: string; key: string } | null>(null);
+  async function create() {
+    const payload = JSON.stringify(selection);
+    if (attempt.current?.payload !== payload)
+      attempt.current = { payload, key: newCreationKey() };
+    try {
+      const result = await api.create(selection, attempt.current.key);
+      attempt.current = null;
+      open(result);
+    } catch (error) {
+      if (error instanceof ApiError && [409, 410, 422].includes(error.status)) {
+        throw new Error(
+          "This creation attempt can’t be reused. Check My dossiers before starting a new property check.",
+        );
+      }
+      throw error;
+    }
+  }
   const title = useRef<HTMLHeadingElement>(null);
   const location = useLocation();
   const dossierDeleted = location.state?.dossierDeleted === true;
@@ -124,6 +156,7 @@ export function Start({
               value={selection.query}
               onChange={(e) => {
                 previewRequest.current += 1;
+                attempt.current = null;
                 setSelection({ query: e.target.value });
                 setPreview(null);
                 setError(null);
@@ -181,9 +214,7 @@ export function Start({
             selection={selection}
             choose={setSelection}
             check={() => void check()}
-            create={() =>
-              access.request(async () => open(await api.create(selection)))
-            }
+            create={() => access.request(create)}
           />
         )}
         {demo && (

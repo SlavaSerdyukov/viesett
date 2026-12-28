@@ -1,5 +1,6 @@
 import { Brand, Citations } from "../components";
 import { HandoffSelection } from "../HandoffSelection";
+import { observations, parcelNote } from "../document-review";
 import { SourceAppendix } from "../SourceCitations";
 import { PrintActions, PrintDisclaimer } from "../PrintActions";
 import { associationLabel, date, label, money } from "../copy";
@@ -25,17 +26,24 @@ export function NotaryHandoff({
   const matters = importantFindings(data),
     questions = notaryQuestions(data);
   const missing = missingInformation(data);
-  const attachments = data.documents.map((doc) => ({
-    doc,
-    pages: [
-      ...new Set(
-        matters
-          .flatMap((f) => f.sources)
-          .filter((source) => source.document_id === doc.id)
-          .flatMap((source) => (source.page ? [source.page] : [])),
-      ),
-    ].sort((a, b) => a - b),
-  }));
+  const attachments = data.documents
+    .filter((doc) => doc.can_view)
+    .map((doc) => {
+      const { lines, pages } = observations(data, doc, nl);
+      return {
+        doc,
+        lines,
+        pages: [
+          ...new Set([
+            ...pages,
+            ...matters
+              .flatMap((f) => f.sources)
+              .filter((source) => source.document_id === doc.id)
+              .flatMap((source) => (source.page ? [source.page] : [])),
+          ]),
+        ].sort((a, b) => a - b),
+      };
+    });
   const conditional = data.requirements.filter((r) =>
     ["CONDITIONAL", "UNKNOWN"].includes(r.applicability),
   );
@@ -189,23 +197,25 @@ export function NotaryHandoff({
         <p>Share the original PDFs separately with your notary.</p>
         {attachments.length ? (
           <ul>
-            {attachments.map(({ doc, pages }) => (
-              <li key={doc.id}>
-                <strong>{doc.display_name || doc.filename}</strong> ·{" "}
+            {attachments.map(({ doc, pages, lines }) => (
+              <li key={doc.id} className="notary-attachment">
+                <strong>{doc.display_name || "Document"}</strong> ·{" "}
                 {associationLabel(doc.association)}.
-                {doc.association === "MATCHED" &&
-                  pages.length > 0 &&
-                  " Cited in the findings."}
+                {lines.length > 0 && " " + lines.join(" ")}
                 {doc.association_note &&
                   (doc.association !== "MATCHED" ||
                     doc.kind === "FLOOD_REPORT") &&
-                  ` ${doc.association_note}`}
+                  ` ${parcelNote(doc, nl) || doc.association_note}`}
                 {pages.length > 0 && ` Relevant pages: ${pages.join(", ")}.`}
               </li>
             ))}
           </ul>
         ) : (
-          <p>No documents have been supplied.</p>
+          <p>
+            {data.documents.length
+              ? "No files are available to share yet. Check their processing status."
+              : "No documents have been supplied."}
+          </p>
         )}
         {!!missing.length && (
           <p>
@@ -380,7 +390,11 @@ export function NotaryHandoff({
           <ol>
             {questions.map((q) => (
               <li key={q.key}>
-                <strong>{q.question_text}</strong>
+                <strong>
+                  {nl && q.question_text_nl
+                    ? q.question_text_nl
+                    : q.question_text}
+                </strong>
                 <p>{q.reason}</p>
                 <Citations
                   sources={q.sources}

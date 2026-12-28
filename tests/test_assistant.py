@@ -154,6 +154,10 @@ class Waiting:
 async def test_generation_fences(chat: SimpleNamespace, change: str, db: AsyncSession) -> None:
     client = chat.client
     await attest(client)
+    resolved = await client.post(
+        chat.base + "/property-resolution", json={"query": "Teststraat 42, 9000 Gent"}
+    )
+    assert resolved.is_success
     path = chat.one + "/messages"
     original = await client.post(path, json={"question": "EPC?"})
     assert original.status_code == 200
@@ -290,6 +294,10 @@ async def test_limits_and_independent_dossier(chat: SimpleNamespace) -> None:
 
 async def test_quarantine_and_history(chat: SimpleNamespace, db: AsyncSession) -> None:
     await attest(chat.client)
+    resolved = await chat.client.post(
+        chat.base + "/property-resolution", json={"query": "Teststraat 42, 9000 Gent"}
+    )
+    assert resolved.is_success
     for candidate in [EPC, EPC.replace("label: E", "label: F")]:
         result = await chat.client.post(
             chat.base + "/document-intake",

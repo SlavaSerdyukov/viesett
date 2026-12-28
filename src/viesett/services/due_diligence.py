@@ -218,7 +218,7 @@ async def refresh_due_diligence(
             for key, f in facts.items()
         },
         "context_input_policy": "user-transaction-context:2.0.0",
-        "document_presence_policy": "certificate-content:2",
+        "document_presence_policy": "certificate-content:3",
         "blocked_context_keys": [key for key in sorted(blocked_context_keys)],
         "documents": [
             {

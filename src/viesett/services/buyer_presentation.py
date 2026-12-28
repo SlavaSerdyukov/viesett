@@ -30,6 +30,11 @@ def association_note(kind: str, association: Association) -> str:
         return "The address, unit or parcel in the report differs from the selected property."
     if "ambiguous_cadastral_reference" in association.signals:
         return "The report contains ambiguous cadastral references. Confirm the full parcel key."
+    if "section_number_only" in association.signals:
+        return (
+            "The section and parcel number agree. The cadastral division code is unconfirmed. "
+            "Check the full parcel key for the P-score and the building for the G-score."
+        )
     if association.status == "POSSIBLE_MATCH":
         return "Some details match. The exact address or private unit still needs confirmation."
     if kind == "FLOOD_REPORT":
@@ -38,6 +43,11 @@ def association_note(kind: str, association: Association) -> str:
             "The G-score refers to the reported building."
         )
         if association.matched_parcels:
+            if "partial_parcel_coverage" in association.signals:
+                return (
+                    "Only part of the parcel list is covered. Confirm the building separately. "
+                    + scores
+                )
             return f"The parcel is matched. Confirm which building the report covers. {scores}"
         if association.status == "MATCHED":
             return f"The address matches. Confirm the report’s parcel and building scope. {scores}"

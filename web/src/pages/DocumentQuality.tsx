@@ -1,7 +1,9 @@
 import type {
   DocumentSummaryResponse as Document,
   Requirement,
+  DossierSnapshotResponse,
 } from "../contracts";
+import { observations, parcelNote } from "../document-review";
 import { activeDocumentJob } from "../polling";
 
 const fields: Record<string, string> = {
@@ -75,10 +77,12 @@ export function DocumentQuality({
   doc: d,
   requirements,
   nl,
+  data,
 }: {
   doc: Document;
   requirements: Requirement[];
   nl: boolean;
+  data?: DossierSnapshotResponse;
 }) {
   const say = (en: string, dutch: string) => (nl ? dutch : en);
   if (!d.can_view) return null;
@@ -86,8 +90,8 @@ export function DocumentQuality({
     return (
       <p>
         {say(
-          "Upload received. You can leave this page while Viesett reads the document.",
-          "Upload ontvangen. Je kunt deze pagina verlaten tijdens het lezen.",
+          "Upload received. You can leave this page once all uploads finish. Analysis continues in the background.",
+          "Upload ontvangen. Wacht tot alle uploads klaar zijn. Het lezen gaat op de achtergrond verder.",
         )}
       </p>
     );
@@ -95,7 +99,10 @@ export function DocumentQuality({
     (r) => r.kind === d.kind && r.document_ids.includes(d.id),
   );
   const usable = checks.some(
-    (r) => r.presence === "PRESENT" && r.document_ids.length === 1,
+    (r) =>
+      r.presence === "PRESENT" &&
+      r.validity_status !== "EXPIRED" &&
+      r.document_ids.length === 1,
   );
   function advice() {
     if (["FAILED", "OCR_REQUIRED", "PROCESSING_FAILED"].includes(d.status))
@@ -128,6 +135,15 @@ export function DocumentQuality({
         "Confirm the property, parcel or unit in the original.",
         "Controleer het pand, perceel of de eenheid in het origineel.",
       );
+    if (
+      checks.some(
+        (r) => r.presence === "EXPIRED" || r.validity_status === "EXPIRED",
+      )
+    )
+      return say(
+        "Check the expiry date and request a current copy.",
+        "Controleer de vervaldatum en vraag een geldig exemplaar.",
+      );
     if (d.status === "ANALYZED" && usable && !d.unreadable_pages)
       return say(
         "Usable for a document check. Review the findings and whether the check applies.",
@@ -151,8 +167,35 @@ export function DocumentQuality({
     return null;
   }
   const action = advice();
+  const inspected = data && observations(data, d, nl);
+  const scope =
+    d.kind === "ASBESTOS_CERTIFICATE" &&
+    d.missing_fields.includes("Certificate scope");
   return (
     <>
+      {d.status === "ANALYZED" && (
+        <p className="reading-stages">
+          {say(
+            "Received · Processing complete · Type recognized",
+            "Ontvangen · Verwerking voltooid · Type herkend",
+          )}
+          {" · "}
+          {d.extraction_quality === "COMPLETE"
+            ? say("Profile fields read", "Profielvelden gelezen")
+            : say(
+                "Check extracted details",
+                "Controleer de uitgelezen gegevens",
+              )}
+        </p>
+      )}
+      {nl && inspected?.lines.map((line) => <p key={line}>{line}</p>)}
+      {nl && d.kind === "FLOOD_REPORT" && <p>{parcelNote(d, nl)}</p>}
+      {!nl && scope && (
+        <p>
+          The certificate conclusion applies to the inspected area. Confirm
+          whether it covers private or shared parts.
+        </p>
+      )}
       {!!d.missing_fields?.length && (
         <p>
           {say("Could not read", "Niet vastgesteld")}:{" "}

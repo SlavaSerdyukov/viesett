@@ -160,7 +160,8 @@ export function DossierPage({ maxBytes }: { maxBytes: number }) {
       </main>
     );
   const data = q.data;
-  if (section === "print") return <PrintDossier data={data} />;
+  if (section === "print")
+    return <PrintDossier data={data} nl={assistantLanguage === "nl"} />;
   if (section === "notary")
     return <NotaryHandoff data={data} nl={assistantLanguage === "nl"} />;
   return (
@@ -340,6 +341,7 @@ export function DossierPage({ maxBytes }: { maxBytes: number }) {
             />
           ) : section === "documents" ? (
             <Documents
+              key={data.workspace.id}
               data={data}
               maxBytes={maxBytes}
               nl={assistantLanguage === "nl"}
@@ -350,7 +352,7 @@ export function DossierPage({ maxBytes }: { maxBytes: number }) {
           ) : section === "co-ownership" ? (
             <CoOwnership co={data.co_ownership} data={data} />
           ) : section === "questions" ? (
-            <Questions data={data} />
+            <Questions data={data} nl={assistantLanguage === "nl"} />
           ) : section === "evidence" ? (
             <Evidence data={data} />
           ) : (

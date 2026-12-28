@@ -74,9 +74,13 @@ async def local_session(request: Request, db: Db) -> SessionResponse:
 
 @router.post("/dossiers", response_model=DossierSnapshotResponse, status_code=201)
 async def create(
-    data: ResolutionRequest, request: Request, db: Db, user: UserId
+    data: ResolutionRequest,
+    request: Request,
+    db: Db,
+    user: UserId,
+    idempotency_key: Annotated[UUID | None, Header()] = None,
 ) -> DossierSnapshotResponse:
-    wid = await create_dossier(db, user, data, runtime(request))
+    wid = await create_dossier(db, user, data, runtime(request), idempotency_key)
     return await dossier(db, user, wid)
 
 

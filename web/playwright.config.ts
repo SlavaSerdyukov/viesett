@@ -1,5 +1,14 @@
 import path from "node:path";
 import { defineConfig, devices } from "@playwright/test";
+
+const stage = process.env.VIESETT_QA_STAGE;
+const apiPort = stage ? 18080 : 8000;
+const webPort = stage ? 15173 : 5173;
+const origin = "http://127.0.0.1:" + webPort;
+const storage = stage
+  ? path.join(stage, "objects")
+  : path.resolve("../.local/m6-e2e-objects");
+
 export default defineConfig({
   testDir: "./e2e",
   fullyParallel: false,
@@ -8,7 +17,7 @@ export default defineConfig({
   timeout: 60_000,
   reporter: "line",
   use: {
-    baseURL: "http://127.0.0.1:5173",
+    baseURL: origin,
     trace: "off",
     screenshot: "only-on-failure",
   },
@@ -49,19 +58,21 @@ export default defineConfig({
   webServer: [
     {
       command:
-        "cd .. && .venv/bin/uvicorn viesett.demo:create_demo_app --factory --host 127.0.0.1 --port 8000 --no-access-log",
-      url: "http://127.0.0.1:8000/health/ready",
+        "cd .. && .venv/bin/uvicorn viesett.demo:create_demo_app --factory --host 127.0.0.1 --port " +
+        apiPort +
+        " --no-access-log",
+      url: "http://127.0.0.1:" + apiPort + "/health/ready",
       reuseExistingServer: false,
       timeout: 30_000,
       env: {
         PYTHONPATH: path.resolve("../src"),
-        VIESETT_STORAGE_ROOT: path.resolve("../.local/m6-e2e-objects"),
+        VIESETT_STORAGE_ROOT: storage,
         VIESETT_BROWSER_SESSIONS_ENABLED: "true",
         VIESETT_BROWSER_COOKIE_SECURE: "false",
         VIESETT_DEMO_MODE: "true",
         VIESETT_ALLOW_DEVELOPMENT_WEB_SESSIONS: "true",
         VIESETT_ALLOW_DEVELOPMENT_SAFETY: "true",
-        VIESETT_WEB_ORIGINS: '["http://127.0.0.1:5173"]',
+        VIESETT_WEB_ORIGINS: JSON.stringify([origin]),
         VIESETT_SOURCE_MIN_INTERVAL: "0",
         VIESETT_SOURCE_RETRY_BASE: "0",
         VIESETT_RATE_LIMIT_PER_MINUTE: "1000",
@@ -69,8 +80,12 @@ export default defineConfig({
       },
     },
     {
-      command: "npm run dev -- --port 5173 --strictPort",
-      url: "http://127.0.0.1:5173",
+      command:
+        "npm run dev -- --port " +
+        webPort +
+        " --strictPort" +
+        (stage ? " --config vite.qa.config.ts" : ""),
+      url: origin,
       reuseExistingServer: false,
       timeout: 30_000,
     },
@@ -80,7 +95,7 @@ export default defineConfig({
       timeout: 30_000,
       env: {
         PYTHONPATH: path.resolve("../src"),
-        VIESETT_STORAGE_ROOT: path.resolve("../.local/m6-e2e-objects"),
+        VIESETT_STORAGE_ROOT: storage,
         VIESETT_OCR_EXECUTABLE: path.resolve(
           "e2e/fixtures/synthetic_ocr_worker.py",
         ),

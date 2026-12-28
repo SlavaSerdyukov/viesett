@@ -17,7 +17,7 @@ from viesett.domain.product import (
     SessionResponse,
     WebConfigResponse,
 )
-from viesett.domain.schemas import PolicyOut, WorkspaceOut
+from viesett.domain.schemas import DocumentOut, PolicyOut, WorkspaceOut
 from viesett.domain.workflow import CreateTask, RemoveTask, SetDecision, TrackTask
 from viesett.services.source_presentation import SOURCE_CATALOG
 
@@ -56,6 +56,7 @@ def ts(schema: dict[str, Any]) -> str:
 def main() -> None:
     definitions = {}
     models: list[type[BaseModel]] = [
+        DocumentOut,
         PurchaseJourney,
         HandoffItem,
         CreateTask,
