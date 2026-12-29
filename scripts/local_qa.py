@@ -25,8 +25,9 @@ def interrupt(signum: int, frame: FrameType | None) -> None:
 def environment(work: Path) -> dict[str, str]:
     # Do not inherit application credentials, database settings, provider keys or test flags.
     database = f"postgresql+asyncpg://qa@/viesett_qa?host={work}&port=55439"
+    path = os.environ.get("PATH", os.defpath)
     return {
-        "PATH": f"{ROOT}/.venv/bin:/opt/homebrew/opt/postgresql@15/bin:{os.environ['PATH']}",
+        "PATH": f"{ROOT}/.venv/bin:/opt/homebrew/opt/postgresql@15/bin:{path}",
         "HOME": str(work),
         "LANG": "en_US.UTF-8",
         "TMPDIR": str(work),
@@ -44,6 +45,7 @@ def environment(work: Path) -> dict[str, str]:
         "PGUSER": "qa",
         "PLAYWRIGHT_BROWSERS_PATH": str(ROOT / ".local/playwright"),
         "npm_config_offline": "true",
+        "npm_config_update_notifier": "false",
         "npm_config_cache": str(work / "npm"),
     }
 
@@ -135,30 +137,44 @@ def check(stage: str, work: Path, env: dict[str, str], group: str) -> None:
     # Keep the repository's full coverage settings and threshold for the backend stage.
     args = [f"--cov-report=xml:{work}/coverage.xml"]
     if stage == "smoke":
-        args = ["--no-cov", "tests/test_demo_dates.py", "tests/test_m112_quality.py"]
-    run(
-        env,
-        PYTHON,
-        "-m",
-        "pytest",
-        f"--basetemp={work}/pytest",
-        "-o",
-        f"cache_dir={work}/pytest-cache",
-        *args,
-    )
+        args = [
+            "--no-cov",
+            "tests/test_local_qa.py",
+            "tests/test_corpus_evaluation.py",
+            "tests/test_demo_dates.py",
+            "tests/test_m112_quality.py",
+        ]
+    # The corpus evaluator accepts only files below the project's private .local root.
+    # Keep PostgreSQL, its short socket path and all other artifacts outside the checkout.
+    QA.mkdir(mode=0o700, parents=True, exist_ok=True)
+    if QA.resolve() != QA:
+        raise RuntimeError("The private QA directory must not redirect to another location")
+    with tempfile.TemporaryDirectory(prefix="pytest-", dir=QA) as private:
+        run(
+            env,
+            PYTHON,
+            "-m",
+            "pytest",
+            f"--basetemp={private}/cases",
+            "-o",
+            f"cache_dir={work}/pytest-cache",
+            *args,
+        )
 
 
 def run_stage(stage: str, group: str) -> None:
     work = Path(tempfile.mkdtemp(prefix="viesett-qa-", dir="/tmp")).resolve()
-    print(f"[qa] {stage} {work}", flush=True)
-    env = environment(work)
     try:
+        print(f"[qa] {stage} {work}", flush=True)
+        env = environment(work)
         check(stage, work, env, group)
     finally:
         # A failed stop must leave the cluster intact for inspection.
         data = work / "pg"
-        if (data / "postmaster.pid").exists():
-            run(env, "pg_ctl", "-D", str(data), "-m", "fast", "-w", "stop")
+        if not data.is_symlink() and (data / "postmaster.pid").exists():
+            run(environment(work), "pg_ctl", "-D", str(data), "-m", "fast", "-w", "stop")
+            if (data / "postmaster.pid").exists():
+                raise RuntimeError(f"PostgreSQL shutdown unconfirmed. Preserving {work}")
         shutil.rmtree(work)
         print(f"[qa] cleaned {stage}", flush=True)
 
