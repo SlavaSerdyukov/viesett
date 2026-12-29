@@ -1,3 +1,4 @@
+import { say } from "./language";
 import type {
   DocumentOut,
   PurchaseJourney,
@@ -35,20 +36,44 @@ export class ApiError extends Error {
   constructor(public status: number) {
     super(
       status === 401
-        ? "Your private session has ended. Reconnect to continue."
+        ? say(
+            "Your private session has ended. Reconnect to continue.",
+            "Je privésessie is verlopen. Maak opnieuw verbinding.",
+          )
         : status === 429
-          ? "Too many requests. Please wait a minute before trying again."
+          ? say(
+              "Too many requests. Please wait a minute before trying again.",
+              "Te veel aanvragen. Probeer over een minuut opnieuw.",
+            )
           : status === 403
-            ? "This action could not be verified. Reload your private session and try again."
+            ? say(
+                "This action could not be verified. Reload your private session and try again.",
+                "De actie kon niet worden geverifieerd. Herlaad je privésessie en probeer opnieuw.",
+              )
             : status === 404
-              ? "This dossier or document is not available to this session."
+              ? say(
+                  "This dossier or document is not available to this session.",
+                  "Dit dossier of document is niet beschikbaar in deze sessie.",
+                )
               : status === 413
-                ? "This PDF is too large. Choose a smaller file."
+                ? say(
+                    "This PDF is too large. Choose a smaller file.",
+                    "Deze pdf is te groot. Kies een kleiner bestand.",
+                  )
                 : status === 409
-                  ? "The dossier changed or a required acknowledgement is missing. Refresh and try again."
+                  ? say(
+                      "The dossier changed or a required acknowledgement is missing. Refresh and try again.",
+                      "Het dossier is gewijzigd of een vereiste bevestiging ontbreekt. Vernieuw en probeer opnieuw.",
+                    )
                   : status === 422 || status === 415
-                    ? "Please check the input and use a supported PDF."
-                    : "The service could not complete this request. Please try again.",
+                    ? say(
+                        "Please check the input and use a supported PDF.",
+                        "Controleer je invoer en gebruik een ondersteunde pdf.",
+                      )
+                    : say(
+                        "The service could not complete this request. Please try again.",
+                        "De aanvraag is niet gelukt. Probeer opnieuw.",
+                      ),
     );
   }
 }
@@ -57,6 +82,11 @@ export async function request<T>(
   init: RequestInit = {},
   authenticated = true,
 ): Promise<T> {
+  if (init.signal) {
+    // Let an immediately unmounted view cancel before the read reaches the server.
+    await Promise.resolve();
+    init.signal.throwIfAborted();
+  }
   let response: Response;
   try {
     response = await fetch("/api/v1" + path, {
@@ -79,7 +109,10 @@ export async function request<T>(
     });
   } catch {
     throw new Error(
-      "Connection interrupted. Your property has not been marked as invalid. Try again.",
+      say(
+        "Connection interrupted. Your property has not been marked as invalid. Try again.",
+        "Verbinding onderbroken. Het pand is niet als ongeldig gemarkeerd. Probeer opnieuw.",
+      ),
     );
   }
   if (!response.ok) {
@@ -171,7 +204,8 @@ export const api = {
     }),
   restore: () => request<BrowserSessionResponse>("/browser-session"),
   logout: () => request<void>("/browser-session/logout", { method: "POST" }),
-  workspaces: () => request<WorkspaceOut[]>("/workspaces"),
+  workspaces: (signal?: AbortSignal) =>
+    request<WorkspaceOut[]>("/workspaces", { signal }),
   removeDossier: (id: string) =>
     request<void>(`/workspaces/${id}`, { method: "DELETE" }),
   create: (selection: Selection, key: string) =>
@@ -181,7 +215,8 @@ export const api = {
       body: JSON.stringify(selection),
     }),
   demo: () => request<Dossier>("/development/demo-dossier", { method: "POST" }),
-  dossier: (id: string) => request<Dossier>(`/workspaces/${id}/dossier`),
+  dossier: (id: string, signal?: AbortSignal) =>
+    request<Dossier>(`/workspaces/${id}/dossier`, { signal }),
   answerContext: (id: string, value: string, code = "KNOWN_DEED_DATE") =>
     request<Dossier>(`/workspaces/${id}/context/${code}`, {
       method: "POST",
@@ -230,14 +265,14 @@ export const api = {
       method: "POST",
       body: JSON.stringify({ manual_kind: kind }),
     }),
-  draft: (id: string, kinds: string[]) =>
+  draft: (id: string, kinds: string[], language = "en") =>
     request<{ generated_text: string }>(
       `/workspaces/${id}/document-request-draft`,
       {
         method: "POST",
         body: JSON.stringify({
           requested_document_types: kinds,
-          language: "en",
+          language,
         }),
       },
     ),

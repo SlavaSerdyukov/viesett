@@ -113,7 +113,7 @@ jobs:
       - name: Run each general browser group with its own local server
         run: |
           for project in desktop tablet mobile; do
-            npm --prefix web run e2e -- --project "$project" --grep-invert '@background-ocr|@assistant|@context-review|@purchase|@reliability|@hotfix' || exit 1
+            npm --prefix web run e2e -- --project "$project" --grep-invert '@background-ocr|@assistant|@context-review|@purchase|@reliability|@hotfix|@polish' || exit 1
           done
       - run: npm --prefix web run e2e -- --project desktop --project mobile --grep @reliability
       - run: npm --prefix web run e2e -- --project desktop --project tablet --project mobile --grep @purchase
@@ -124,6 +124,7 @@ jobs:
       - run: npm --prefix web run e2e -- --project firefox --project webkit
       - run: npm --prefix web run e2e -- --project desktop --grep @hotfix
       - run: npm --prefix web run e2e -- --project desktop --grep @background-ocr
+      - run: npm --prefix web run e2e -- --project desktop --grep @polish
   portable-ocr:
     runs-on: ubuntu-latest
     steps:

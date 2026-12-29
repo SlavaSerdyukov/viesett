@@ -18,3 +18,7 @@ web/node_modules/
 web/dist/
 web/playwright-report/
 web/test-results/
+
+# Local synthetic captures and browser print samples
+/output/m12/
+/output/pdf/m12/

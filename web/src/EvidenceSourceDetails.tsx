@@ -1,36 +1,57 @@
+import { say as ui } from "./language";
 import type { EvidenceResponse } from "./contracts";
 import { date } from "./copy";
 
 // These are provider record references, rather than buyer-facing property facts.
 // Use the explicit fact key, never labels or guessed URI shapes, to select them.
-const referenceFacts: Record<string, { title: string; valueLabel?: string }> = {
-  "property.address.object_id": {
-    title: "Address registry reference",
-    valueLabel: "Provider object ID",
-  },
-  "property.address.municipality_code": {
-    title: "Municipality registry reference",
-    valueLabel: "Municipality code",
-  },
-  "property.building_unit.object_id": {
-    title: "Building unit registry reference",
-    valueLabel: "Provider object ID",
-  },
-  "property.building.object_id": {
-    title: "Building registry reference",
-    valueLabel: "Provider object ID",
-  },
-  "property.parcel.object_id": {
-    title: "Parcel registry reference",
-    valueLabel: "Provider object ID",
-  },
-  "property.heritage.object_id": {
-    title: "Heritage registry reference",
-    valueLabel: "Provider object ID",
-  },
-  "property.heritage.type_uri": { title: "Heritage type reference" },
-  "property.heritage.match_basis": { title: "Heritage matching reference" },
-};
+function referenceFactCatalog() {
+  const referenceFacts: Record<string, { title: string; valueLabel?: string }> =
+    {
+      "property.address.object_id": {
+        title: ui(
+          "Address registry reference",
+          "Verwijzing naar het Adressenregister",
+        ),
+        valueLabel: ui("Provider object ID", "Objectnummer bij de bron"),
+      },
+      "property.address.municipality_code": {
+        title: ui(
+          "Municipality registry reference",
+          "Verwijzing naar het gemeentenregister",
+        ),
+        valueLabel: ui("Municipality code", "Gemeentecode"),
+      },
+      "property.building_unit.object_id": {
+        title: ui(
+          "Building unit registry reference",
+          "Verwijzing naar de gebouweenheid",
+        ),
+        valueLabel: ui("Provider object ID", "Objectnummer bij de bron"),
+      },
+      "property.building.object_id": {
+        title: ui("Building registry reference", "Verwijzing naar het gebouw"),
+        valueLabel: ui("Provider object ID", "Objectnummer bij de bron"),
+      },
+      "property.parcel.object_id": {
+        title: ui("Parcel registry reference", "Perceelverwijzing"),
+        valueLabel: ui("Provider object ID", "Objectnummer bij de bron"),
+      },
+      "property.heritage.object_id": {
+        title: ui("Heritage registry reference", "Erfgoedverwijzing"),
+        valueLabel: ui("Provider object ID", "Objectnummer bij de bron"),
+      },
+      "property.heritage.type_uri": {
+        title: ui("Heritage type reference", "Verwijzing naar het erfgoedtype"),
+      },
+      "property.heritage.match_basis": {
+        title: ui(
+          "Heritage matching reference",
+          "Verwijzing naar de erfgoedkoppeling",
+        ),
+      },
+    };
+  return referenceFacts;
+}
 const providers: Record<string, string> = {
   GRAR: "Digitaal Vlaanderen",
   HERITAGE: "Onroerend Erfgoed",
@@ -38,6 +59,7 @@ const providers: Record<string, string> = {
 };
 
 export function referenceFact(evidence: EvidenceResponse) {
+  const referenceFacts = referenceFactCatalog();
   return evidence.authority === "OFFICIAL" &&
     Object.hasOwn(referenceFacts, evidence.key)
     ? referenceFacts[evidence.key]
@@ -69,7 +91,7 @@ export function EvidenceSourceDetails({
   if (!rows.length && !reference?.valueLabel) return null;
   return (
     <details className="source-details">
-      <summary>Source details</summary>
+      <summary>{ui("Source details", "Brongegevens")}</summary>
       {reference?.valueLabel && (
         <p>
           {reference.valueLabel}: {evidence.value}
@@ -77,9 +99,17 @@ export function EvidenceSourceDetails({
       )}
       {rows.map((row, i) => (
         <p key={i}>
-          {row.provider && <span>Provider: {row.provider}</span>}
+          {row.provider && (
+            <span>
+              {ui("Provider:", "Aanbieder:")} {row.provider}
+            </span>
+          )}
           {row.provider && row.retrieved && " · "}
-          {row.retrieved && <span>Retrieved: {date(row.retrieved)}</span>}
+          {row.retrieved && (
+            <span>
+              {ui("Retrieved:", "Opgehaald op:")} {date(row.retrieved)}
+            </span>
+          )}
         </p>
       ))}
     </details>

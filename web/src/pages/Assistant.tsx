@@ -1,3 +1,5 @@
+import { dutchName } from "../dutch";
+import { useLanguage } from "../language";
 import { useEffect, useRef, useState } from "react";
 import { Link, useLocation, useNavigate } from "react-router-dom";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
@@ -38,7 +40,7 @@ function Source({
           to={`/workspaces/${wid}/documents/${source.document_id}?page=${source.page ?? 1}`}
         >
           <FileText size={14} />
-          {source.label}{" "}
+          {t(source.label, dutchName(source.label))}{" "}
           {source.page && " · " + t("page", "pagina") + " " + source.page}
         </Link>
         <span>{match}</span>
@@ -49,11 +51,11 @@ function Source({
     <div className="assistant-source">
       {url ? (
         <a href={url} target="_blank" rel="noreferrer">
-          {source.label}
+          {t(source.label, dutchName(source.label))}
           <ArrowUpRight size={14} />
         </a>
       ) : (
-        source.label
+        t(source.label, dutchName(source.label))
       )}
       {source.attribution}
     </div>
@@ -232,9 +234,9 @@ export function Assistant({
   revision: string;
   onLanguage?: (value: Language) => void;
 }) {
-  const [language, setLanguage] = useState<Language>(
-    navigator.language.startsWith("nl") ? "nl" : "en",
-  );
+  const uiLanguage = useLanguage();
+  const [chosen, setLanguage] = useState<Language>();
+  const language = chosen ?? uiLanguage;
   const location = useLocation();
   const navigate = useNavigate();
   const [selected, select] = useState<string | null>(() =>
@@ -292,16 +294,15 @@ export function Assistant({
       ? review.data
       : null;
   const lang = chat?.language ?? language;
-  const t: Translate = (en, nl) => (lang === "nl" ? nl : en);
+  const controls = onLanguage ? uiLanguage : lang;
+  const t: Translate = (en, nl) => (controls === "nl" ? nl : en);
   const active = !!home && home.mode !== "disabled";
   const turns = chat?.turns ?? [];
   const follow = turns.at(-1)?.stale ? null : turns.at(-1)?.answer.follow_up;
   const needsNotice =
     home?.mode === "openai" && (!notice || notice !== home.notice);
   const blocked = busy || !!(current && (!chat || thread.isError));
-  useEffect(() => {
-    onLanguage?.(lang);
-  }, [onLanguage, lang]);
+
   useEffect(() => {
     if (
       home &&
@@ -429,7 +430,7 @@ export function Assistant({
   return (
     <section
       className="assistant panel"
-      lang={lang}
+      lang={controls}
       aria-labelledby="assistant-title"
     >
       <div className="assistant-bar">
@@ -441,12 +442,24 @@ export function Assistant({
           )}
           value={lang}
           disabled={busy}
-          onChange={(event) => choose("", event.target.value as Language)}
+          onChange={(event) => {
+            const next = event.target.value as Language;
+            choose("", next);
+            onLanguage?.(next);
+          }}
         >
           <option value="en">English</option>
           <option value="nl">Nederlands</option>
         </select>
       </div>
+      {lang !== controls && (
+        <p className="small" role="status">
+          {t(
+            "This conversation is in Dutch. Choose English to start a separate conversation.",
+            "Dit gesprek is in het Engels. Kies Nederlands om een apart gesprek te beginnen.",
+          )}
+        </p>
+      )}
       {home.mode === "simulated" && (
         <p className="assistant-mode">
           {t(
@@ -641,10 +654,15 @@ export function Assistant({
         turns.map((turn, index) => (
           <div
             key={turn.created_at}
+            lang={lang}
             ref={index === turns.length - 1 ? latest : null}
             tabIndex={-1}
           >
-            <Reply turn={turn} wid={wid} t={t} />
+            <Reply
+              turn={turn}
+              wid={wid}
+              t={(en, dutch) => (lang === "nl" ? dutch : en)}
+            />
           </div>
         ))
       )}
@@ -658,7 +676,16 @@ export function Assistant({
                   "Vraag naar het bewijs, ontbrekende informatie of wat u voor een bod moet controleren.",
                 )}
               </p>
-              <div className="assistant-prompts">
+              <p className="assistant-help">
+                {t(
+                  "I can explain this dossier and point to its sources. I can’t give legal advice or decide whether to buy.",
+                  "Ik licht dit dossier toe met bronverwijzingen. Ik geef geen juridisch advies of koopadvies.",
+                )}{" "}
+                <Link to={`/workspaces/${wid}/evidence`}>
+                  {t("Review sources", "Bronnen bekijken")}
+                </Link>
+              </p>
+              <div className="assistant-prompts" lang={language}>
                 {home.suggestions.map((text) => (
                   <button
                     type="button"

@@ -1,3 +1,4 @@
+import { say as ui } from "../language";
 import { Badge, Citations, Empty, PageIntro } from "../components";
 import type {
   CoOwnershipSummaryResponse as CoSnapshot,
@@ -11,8 +12,17 @@ export function Exposure({ co, data }: { co: CoSnapshot; data: Dossier }) {
         const work = co.planned_works.find((w) => w.key === e.planned_work_key);
         return (
           <article className="panel exposure" key={e.planned_work_key}>
-            <div className="eyebrow">Potential proportional exposure</div>
-            <h3>{work ? label(work.category) : "Documented work"}</h3>
+            <div className="eyebrow">
+              {ui(
+                "Potential proportional exposure",
+                "Mogelijk evenredig aandeel",
+              )}
+            </div>
+            <h3>
+              {work
+                ? label(work.category)
+                : ui("Documented work", "Gedocumenteerde werken")}
+            </h3>
             {e.status === "CALCULATED" ? (
               <>
                 <div className="exposure-amount">
@@ -23,7 +33,12 @@ export function Exposure({ co, data }: { co: CoSnapshot; data: Dossier }) {
                 </div>
                 <dl className="calculation">
                   <div>
-                    <dt>Approved project cost</dt>
+                    <dt>
+                      {ui(
+                        "Approved project cost",
+                        "Goedgekeurde projectkosten",
+                      )}
+                    </dt>
                     <dd>
                       {money(
                         e.gross_project_cost?.amount,
@@ -32,18 +47,28 @@ export function Exposure({ co, data }: { co: CoSnapshot; data: Dossier }) {
                     </dd>
                   </div>
                   <div>
-                    <dt>Explicit project funding</dt>
+                    <dt>
+                      {ui(
+                        "Explicit project funding",
+                        "Uitdrukkelijk toegewezen projectmiddelen",
+                      )}
+                    </dt>
                     <dd>
                       {e.explicit_project_funding
                         ? money(
                             e.explicit_project_funding.amount,
                             e.explicit_project_funding.currency,
                           )
-                        : "Not confirmed"}
+                        : ui("Not confirmed", "Onbevestigd")}
                     </dd>
                   </div>
                   <div>
-                    <dt>Remaining financing basis</dt>
+                    <dt>
+                      {ui(
+                        "Remaining financing basis",
+                        "Resterend te financieren bedrag",
+                      )}
+                    </dt>
                     <dd>
                       {money(
                         e.remaining_financing_basis?.amount,
@@ -52,13 +77,24 @@ export function Exposure({ co, data }: { co: CoSnapshot; data: Dossier }) {
                     </dd>
                   </div>
                   <div>
-                    <dt>Documented applicable share</dt>
+                    <dt>
+                      {ui(
+                        "Documented applicable share",
+                        "Gedocumenteerd toepasselijk aandeel",
+                      )}
+                    </dt>
                     <dd>
-                      {e.share?.original_representation ?? "Not established"}
+                      {e.share?.original_representation ??
+                        ui("Not established", "Niet vastgesteld")}
                     </dd>
                   </div>
                   <div>
-                    <dt>Gross proportional amount</dt>
+                    <dt>
+                      {ui(
+                        "Gross proportional amount",
+                        "Bruto evenredig bedrag",
+                      )}
+                    </dt>
                     <dd>
                       {money(
                         e.gross_proportional_amount?.amount,
@@ -69,13 +105,25 @@ export function Exposure({ co, data }: { co: CoSnapshot; data: Dossier }) {
                 </dl>
               </>
             ) : (
-              <p>{label(e.status)}. A precise estimate is not available.</p>
+              <p>
+                {label(e.status)}
+                {ui(
+                  ". A precise estimate is not available.",
+                  ". Een precieze raming is niet beschikbaar.",
+                )}
+              </p>
             )}
             <p className="responsibility">
-              Legal payment responsibility: <strong>Not determined</strong>
+              {ui(
+                "Legal payment responsibility:",
+                "Wettelijke betalingsplicht:",
+              )}{" "}
+              <strong>{ui("Not determined", "Niet bepaald")}</strong>
             </p>
             <details open>
-              <summary>Assumptions &amp; sources</summary>
+              <summary>
+                {ui("Assumptions & sources", "Uitgangspunten en bronnen")}
+              </summary>
               <ul>
                 {e.assumptions.map((a) => (
                   <li key={a}>{a}</li>
@@ -105,62 +153,97 @@ export function CoOwnership({
   if (!co || co.co_ownership_status === "NOT_ESTABLISHED")
     return (
       <Empty
-        title="No co-ownership information identified"
-        text="Add the syndic information and co-ownership documents if this property forms part of a co-ownership."
+        title={ui(
+          "No co-ownership information identified",
+          "Geen informatie over mede-eigendom gevonden",
+        )}
+        text={ui(
+          "Add the syndic information and co-ownership documents if this property forms part of a co-ownership.",
+          "Voeg de informatie van de syndicus en de documenten over mede-eigendom toe als dit pand tot een mede-eigendom behoort.",
+        )}
       />
     );
   return (
     <>
       <PageIntro
-        title="The building beyond your front door"
-        description="Co-ownership information, shared costs and decisions to understand before you buy."
+        title={ui(
+          "The building beyond your front door",
+          "Het gebouw achter je voordeur",
+        )}
+        description={ui(
+          "Co-ownership information, shared costs and decisions to understand before you buy.",
+          "Informatie over mede-eigendom, gezamenlijke kosten en beslissingen om vóór de aankoop te begrijpen.",
+        )}
       />
       <section className="panel">
         <div className="section-heading">
-          <h2>{co.identity?.association_name ?? "Co-ownership association"}</h2>
+          <h2>
+            {co.identity?.association_name ??
+              ui("Co-ownership association", "Vereniging van mede-eigenaars")}
+          </h2>
           <Badge status={co.co_ownership_status} />
         </div>
         <dl className="facts">
           <div>
-            <dt>Enterprise number</dt>
-            <dd>{co.identity?.enterprise_number ?? "Not available"}</dd>
-          </div>
-          <div>
-            <dt>Documented lot</dt>
-            <dd>{co.identity?.lot_identifier ?? "Not confirmed"}</dd>
-          </div>
-          <div>
-            <dt>Ownership share</dt>
+            <dt>{ui("Enterprise number", "Ondernemingsnummer")}</dt>
             <dd>
-              {co.identity?.ownership_share?.original_representation ??
-                "Not confirmed"}
+              {co.identity?.enterprise_number ??
+                ui("Not available", "Niet beschikbaar")}
             </dd>
           </div>
           <div>
-            <dt>Syndic</dt>
-            <dd>{co.identity?.syndic_name ?? "Not supplied"}</dd>
+            <dt>{ui("Documented lot", "Gedocumenteerde kavel")}</dt>
+            <dd>
+              {co.identity?.lot_identifier ??
+                ui("Not confirmed", "Onbevestigd")}
+            </dd>
+          </div>
+          <div>
+            <dt>{ui("Ownership share", "Eigendomsaandeel")}</dt>
+            <dd>
+              {co.identity?.ownership_share?.original_representation ??
+                ui("Not confirmed", "Onbevestigd")}
+            </dd>
+          </div>
+          <div>
+            <dt>{ui("Syndic", "Syndicus")}</dt>
+            <dd>
+              {co.identity?.syndic_name ?? ui("Not supplied", "Niet opgegeven")}
+            </dd>
           </div>
         </dl>
         <CoSources ids={co.identity?.evidence_ids ?? []} data={data} />
       </section>
       <section className="panel co-package">
-        <h2>Article 3.94 information</h2>
+        <h2>
+          {ui("Article 3.94 information", "Informatie volgens artikel 3.94")}
+        </h2>
         {co.article_3_94_completeness.map((c) => (
           <div className="checklist-row" key={c.code}>
             <div>
               <strong>{componentLabel(c.code)}</strong>
               <details>
-                <summary>Context & sources</summary>
+                <summary>
+                  {ui("Context & sources", "Context en bronnen")}
+                </summary>
                 <p>{c.reason}</p>
                 <CoSources ids={c.evidence_ids} data={data} />
               </details>
               {c.coverage && (
                 <p>
-                  Coverage: {date(c.coverage.coverage_start)}–
+                  {ui("Coverage:", "Dekking:")}{" "}
+                  {date(c.coverage.coverage_start)}–
                   {date(c.coverage.coverage_end)}
                   {c.coverage.gaps.length
-                    ? ` · ${c.coverage.gaps.length} gap(s) in supplied coverage`
-                    : " · documented coverage available"}
+                    ? ` · ${c.coverage.gaps.length}` +
+                      ui(
+                        " gap(s) in supplied coverage",
+                        " hiaat/hiaten in de aangeleverde dekking",
+                      )
+                    : ui(
+                        " · documented coverage available",
+                        " · gedocumenteerde dekking beschikbaar",
+                      )}
                 </p>
               )}
             </div>
@@ -170,8 +253,11 @@ export function CoOwnership({
       </section>
       <div className="fund-grid">
         {[
-          ["Working capital", co.current_working_capital],
-          ["Reserve capital", co.current_reserve_capital],
+          [ui("Working capital", "Werkkapitaal"), co.current_working_capital],
+          [
+            ui("Reserve capital", "Reservekapitaal"),
+            co.current_reserve_capital,
+          ],
         ].map(([title, raw]) => {
           const value = raw as CoSnapshot["current_working_capital"];
           return (
@@ -181,8 +267,11 @@ export function CoOwnership({
               <p className="muted">
                 {date(value?.effective_date)} ·{" "}
                 {value
-                  ? "Building amount"
-                  : "Current building amount not established"}
+                  ? ui("Building amount", "Bedrag voor het gebouw")
+                  : ui(
+                      "Current building amount not established",
+                      "Actueel bedrag voor het gebouw niet vastgesteld",
+                    )}
               </p>
               <CoSources ids={value?.evidence_ids ?? []} data={data} />
             </section>
@@ -190,7 +279,7 @@ export function CoOwnership({
         })}
       </div>
       <section className="panel">
-        <h2>Planned works</h2>
+        <h2>{ui("Planned works", "Geplande werken")}</h2>
         {co.planned_works.length ? (
           co.planned_works.map((w) => (
             <div className="checklist-row" key={w.key}>
@@ -210,20 +299,35 @@ export function CoOwnership({
             </div>
           ))
         ) : (
-          <p>No supported work decision has been identified.</p>
+          <p>
+            {ui(
+              "No supported work decision has been identified.",
+              "Geen onderbouwd besluit over werken gevonden.",
+            )}
+          </p>
         )}
       </section>
       <Exposure co={co} data={data} />
       <section className="panel">
-        <h2>Capital calls</h2>
+        <h2>{ui("Capital calls", "Kapitaaloproepen")}</h2>
         {co.capital_calls.length ? (
           co.capital_calls.map((c, i) => (
             <div className="checklist-row" key={i}>
               <div>
-                <strong>{c.reference ?? "Documented capital call"}</strong>
+                <strong>
+                  {c.reference ??
+                    ui(
+                      "Documented capital call",
+                      "Gedocumenteerde kapitaaloproep",
+                    )}
+                </strong>
                 <p>
-                  {label(c.fund_type)} · due {date(c.due_date)} · responsibility
-                  needs confirmation
+                  {label(c.fund_type)} {ui("· due", "· vervalt op")}{" "}
+                  {date(c.due_date)}{" "}
+                  {ui(
+                    "· responsibility needs confirmation",
+                    "· betalingsplicht te bevestigen",
+                  )}
                 </p>
                 <CoSources ids={c.evidence_ids} data={data} />
               </div>
@@ -237,11 +341,13 @@ export function CoOwnership({
           ))
         ) : (
           <p>
-            No structured capital call has been identified. Check the package's
-            explicit call status above.
+            {ui(
+              "No structured capital call has been identified. Check the package's explicit call status above.",
+              "Geen gestructureerde kapitaaloproep gevonden. Controleer hierboven de uitdrukkelijke vermelding over oproepen.",
+            )}
           </p>
         )}
-        <h2>Pending litigation</h2>
+        <h2>{ui("Pending litigation", "Lopende geschillen")}</h2>
         {co.pending_litigation.length ? (
           co.pending_litigation.map((l, i) => (
             <p key={i}>
@@ -250,13 +356,18 @@ export function CoOwnership({
                 l.amount_in_dispute?.amount,
                 l.amount_in_dispute?.currency,
               )}{" "}
-              · Confirm status with the syndic/notary.
+              {ui(
+                "· Confirm status with the syndic/notary.",
+                "· Bevestig de status met de syndicus of notaris.",
+              )}
             </p>
           ))
         ) : (
           <p>
-            No supported pending-case disclosure has been identified. Absence
-            here is not confirmation that none exists.
+            {ui(
+              "No supported pending-case disclosure has been identified. Absence here is not confirmation that none exists.",
+              "Geen onderbouwde vermelding van lopende geschillen gevonden. Dit sluit lopende zaken niet uit.",
+            )}
           </p>
         )}
       </section>

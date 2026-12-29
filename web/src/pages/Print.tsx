@@ -1,3 +1,4 @@
+import { say as ui } from "../language";
 import { useLayoutEffect, useRef } from "react";
 import { Brand, PropertyFacts, Completeness } from "../components";
 import { FindingCard } from "./Findings";
@@ -37,32 +38,43 @@ export function PrintDossier({
       <PrintActions wid={data.workspace.id} notary={false} />
       <Brand linked={false} />
       <div className="eyebrow">
-        Full buyer dossier {data.is_demo ? "· DEMO DATA" : ""}
+        {ui("Full buyer dossier", "Volledig koopdossier")}{" "}
+        {data.is_demo ? ui("· DEMO DATA", "· DEMOGEGEVENS") : ""}
       </div>
-      <h1>{data.property.address ?? "Property review"}</h1>
+      <h1>
+        {data.property.address ?? ui("Property review", "Woningonderzoek")}
+      </h1>
       <p>
-        Generated {date(new Date().toISOString())} · Information evaluated{" "}
-        {date(data.evaluation_date)} · Dossier updated {date(data.last_updated)}
+        {ui("Generated", "Aangemaakt op")} {date(new Date().toISOString())}{" "}
+        {ui("· Information evaluated", "· Informatie beoordeeld op")}{" "}
+        {date(data.evaluation_date)}{" "}
+        {ui("· Dossier updated", "· Dossier bijgewerkt op")}{" "}
+        {date(data.last_updated)}
       </p>
-      <PropertyFacts property={data.property} />
       <BuyerSummary data={data} nl={nl} />
+      <PropertyFacts property={data.property} />
       <Completeness value={data.completeness} />
-      <h2>Findings and open questions</h2>
+      <h2>{ui("Findings and open questions", "Bevindingen en open vragen")}</h2>
       {findings.length ? (
         findings.map((f) => (
           <FindingCard key={f.id} finding={f} wid={data.workspace.id} />
         ))
       ) : (
-        <p>No current findings from the information analyzed so far.</p>
+        <p>
+          {ui(
+            "No current findings from the information analyzed so far.",
+            "Geen actuele bevindingen op basis van de onderzochte informatie.",
+          )}
+        </p>
       )}
-      <h2>Document checklist</h2>
+      <h2>{ui("Document checklist", "Controlelijst documenten")}</h2>
       <Requirements
         items={data.requirements}
         interactive={false}
         documents={data.documents}
         nl={nl}
       />
-      <h2>Documents supplied</h2>
+      <h2>{ui("Documents supplied", "Aangeleverde documenten")}</h2>
       {data.documents.map((d) => {
         const { lines, pages } = observations(data, d, nl);
         const covered = fulfilment(d, data.requirements, nl);
@@ -82,7 +94,10 @@ export function PrintDossier({
         return (
           <article className="print-document" key={d.id}>
             <h3>
-              {d.display_name || (nl ? "Document" : "Supplied file")}
+              {d.display_name ||
+                (nl
+                  ? ui("Document", "Document")
+                  : ui("Supplied file", "Aangeleverd bestand"))}
               {!!pages.size &&
                 " · p. " + [...pages].sort((a, b) => a - b).join(", ")}
             </h3>
@@ -101,7 +116,10 @@ export function PrintDossier({
               d.summary
                 .filter(
                   (s) =>
-                    !lines.length || /^(Issue date|Printed validity):/.test(s),
+                    !lines.length ||
+                    /^(Issue date|Printed validity|afgiftedatum|vermelde geldigheid):/.test(
+                      s,
+                    ),
                 )
                 .map((s) => <p key={s}>{s}</p>)}
             {note && <p>{note}</p>}
@@ -112,14 +130,19 @@ export function PrintDossier({
       })}
       {!!data.context_answers?.length && (
         <section>
-          <h2>Buyer-provided transaction context · Unverified</h2>
+          <h2>
+            {ui(
+              "Buyer-provided transaction context · Unverified",
+              "Informatie van de koper over de overdracht · Onbevestigd",
+            )}
+          </h2>
           {data.context_answers.map((a) => (
             <p key={a.evidence_id}>{contextSummary(a)}</p>
           ))}
         </section>
       )}
       {data.co_ownership && <CoOwnership co={data.co_ownership} data={data} />}
-      <Questions data={data} nl={nl} />
+      <Questions data={data} nl={nl} print />
       <SourceAppendix data={data} sources={fullDossierSources(data)} />
       <PrintDisclaimer />
     </main>

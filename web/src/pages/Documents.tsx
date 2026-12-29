@@ -1,3 +1,4 @@
+import { say } from "../language";
 import { useEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import { useQueryClient } from "@tanstack/react-query";
@@ -43,6 +44,7 @@ export function Documents({
     [busy, setBusy] = useState(false),
     [error, setError] = useState<unknown>(null),
     [removing, setRemoving] = useState<DocumentSummaryResponse | null>(null),
+    [submitting, setSubmitting] = useState(false),
     [draft, setDraft] = useState<string | null>(null);
   const batch = useBatch(data.workspace.id, maxBytes, setBusy, () => {
     setError(null);
@@ -80,8 +82,14 @@ export function Documents({
   return (
     <>
       <PageIntro
-        title="The documents behind your decision"
-        description="Drop in the PDFs you received. Viesett identifies supported documents and updates your dossier."
+        title={say(
+          "The documents behind your decision",
+          "De documenten voor je beslissing",
+        )}
+        description={say(
+          "Drop in the PDFs you received. Viesett identifies supported documents and updates your dossier.",
+          "Sleep de ontvangen pdf’s hierheen. Viesett herkent ondersteunde documenten en werkt je dossier bij.",
+        )}
       />
       <label
         className={`upload-zone ${busy ? "disabled" : ""}`}
@@ -94,15 +102,24 @@ export function Documents({
         <Upload size={29} />
         <strong>
           {busy
-            ? "Uploading and checking documents…"
-            : "Drop property documents here"}
+            ? say(
+                "Uploading and checking documents…",
+                "Documenten uploaden en controleren…",
+              )
+            : say(
+                "Drop property documents here",
+                "Sleep hier je vastgoeddocumenten naartoe",
+              )}
         </strong>
         <span>
-          PDF · up to {Math.floor(maxBytes / 1024 / 1024)} MB per file
+          {say("PDF · up to", "Pdf · tot")} {Math.floor(maxBytes / 1024 / 1024)}{" "}
+          {say("MB per file", "MB per bestand")}
         </span>
-        <span className="button secondary">Choose files</span>
+        <span className="button secondary">
+          {say("Choose files", "Bestanden kiezen")}
+        </span>
         <input
-          aria-label="Upload property PDFs"
+          aria-label={say("Upload property PDFs", "Vastgoed-pdf’s uploaden")}
           type="file"
           accept="application/pdf,.pdf"
           multiple
@@ -118,41 +135,36 @@ export function Documents({
         nl={nl}
         disabled={busy || batch.reviewing}
       />
-      {busy && <Busy>Updating documents…</Busy>}
-      <ErrorMessage error={error} />
-      <section className="panel">
-        <div className="section-heading">
-          <h2>Document checklist</h2>
-          <button
-            className="text-button"
-            disabled={!requested.length}
-            onClick={() =>
-              void api
-                .draft(data.workspace.id, requested)
-                .then((r) =>
-                  setDraft(
-                    r.generated_text +
-                      (data.requirements.some(
-                        (item) => item.applicability === "CONDITIONAL",
-                      )
-                        ? "\n\nFor conditional items, please confirm applicability or provide the documented reason for an exemption."
-                        : ""),
-                  ),
-                )
-                .catch(setError)
-            }
-          >
-            Generate request <ArrowUpRight size={15} />
-          </button>
-        </div>
-        <Requirements
-          items={data.requirements}
-          documents={data.documents}
-          nl={nl}
-        />
-      </section>
+      {busy && (
+        <Busy>{say("Updating documents…", "Documenten bijwerken…")}</Busy>
+      )}
+      {!removing && <ErrorMessage error={error} />}
+      <div className="document-guide">
+        <a href="#checklist">
+          {say("Go to checklist", "Naar de controlelijst")} ↓
+        </a>
+        {data.documents.some((d) => activeDocumentJob(d.job_status)) && (
+          <p role="status">
+            {say(
+              "Checking your PDFs. If updates pause, check the status here.",
+              "We controleren je pdf’s. Controleer hier de status als de updates stoppen.",
+            )}{" "}
+            <button
+              className="text-button"
+              disabled={busy}
+              onClick={() =>
+                void client.invalidateQueries({
+                  queryKey: ["dossier", data.workspace.id],
+                })
+              }
+            >
+              {say("Refresh status", "Status vernieuwen")}
+            </button>
+          </p>
+        )}
+      </div>
       <h2 className="group-title" tabIndex={-1} ref={uploadedHeading}>
-        {nl ? "Geüploade documenten" : "Uploaded documents"}{" "}
+        {say("Uploaded documents", "Geüploade documenten")}{" "}
         <span className="muted">{data.documents.length}</span>
       </h2>
       {onLanguage && data.documents.length > 0 && (
@@ -205,11 +217,17 @@ export function Documents({
                 nl={nl}
                 data={data}
               />
+              {d.can_view && d.status === "ANALYZED" && (
+                <SourcePages data={data} doc={d} />
+              )}
               {!nl && d.association_note && <p>{d.association_note}</p>}
               {d.status === "PROCESSING_FAILED" &&
                 d.extraction_quality === "PARTIAL" && (
                   <p>
-                    Partially analyzed. Information already read is available.
+                    {say(
+                      "Partially analyzed. Information already read is available.",
+                      "Gedeeltelijk verwerkt. Reeds uitgelezen informatie blijft beschikbaar.",
+                    )}
                   </p>
                 )}
               {!nl && d.next_action && !d.missing_fields.length && (
@@ -219,11 +237,19 @@ export function Documents({
                 d.page_count &&
                 !activeDocumentJob(d.job_status) && (
                   <p>
-                    {d.unreadable_pages} of {d.page_count} pages could not be{" "}
                     {d.status === "PROCESSING_FAILED"
-                      ? "processed"
-                      : "read reliably"}
-                    . Important information may still be missing.
+                      ? say(
+                          `${d.unreadable_pages} of ${d.page_count} pages could not be processed.`,
+                          `${d.unreadable_pages} van ${d.page_count} pagina’s konden niet worden verwerkt.`,
+                        )
+                      : say(
+                          `${d.unreadable_pages} of ${d.page_count} pages could not be read reliably.`,
+                          `${d.unreadable_pages} van ${d.page_count} pagina’s konden niet betrouwbaar worden gelezen.`,
+                        )}{" "}
+                    {say(
+                      "Important information may still be missing.",
+                      "Er kan nog belangrijke informatie ontbreken.",
+                    )}
                   </p>
                 )}
               {d.summary
@@ -242,8 +268,10 @@ export function Documents({
                 ))}
               {d.status === "OCR_REQUIRED" && (
                 <p>
-                  Viesett could not read enough text to identify or extract
-                  reliable information from this PDF.
+                  {say(
+                    "Viesett could not read enough text to identify or extract reliable information from this PDF.",
+                    "Viesett kon onvoldoende tekst uit deze pdf lezen om betrouwbare gegevens te herkennen of uit te lezen.",
+                  )}
                 </p>
               )}
               {d.can_view &&
@@ -262,14 +290,19 @@ export function Documents({
                       </p>
                     ) : (
                       <p>
-                        If the type is wrong, correct it to read the PDF again.
-                        Your selection does not verify its contents.
+                        {say(
+                          "If the type is wrong, correct it to read the PDF again. Your selection does not verify its contents.",
+                          "Corrigeer een verkeerd type om de pdf opnieuw te laten lezen. Je keuze bevestigt de inhoud niet.",
+                        )}
                       </p>
                     )}
                     <label>
-                      Document type
+                      {say("Document type", "Documenttype")}
                       <select
-                        aria-label={`Document type for ${d.filename}`}
+                        aria-label={
+                          say("Document type for ", "Documenttype voor ") +
+                          d.filename
+                        }
                         value={d.kind}
                         disabled={busy}
                         onChange={(e) => void change(d.id, e.target.value)}
@@ -289,7 +322,7 @@ export function Documents({
                   disabled={busy}
                   onClick={() => void change(d.id)}
                 >
-                  Retry reading
+                  {say("Retry reading", "Opnieuw lezen")}
                 </button>
               )}
             </div>
@@ -299,34 +332,98 @@ export function Documents({
                   className="text-button"
                   to={`/workspaces/${data.workspace.id}/documents/${d.id}?page=1`}
                 >
-                  View PDF <ArrowUpRight size={14} />
+                  {say("View PDF", "Pdf bekijken")} <ArrowUpRight size={14} />
                 </Link>
               )}
               <button
                 className="text-button muted"
-                onClick={() => setRemoving(d)}
+                disabled={busy || submitting}
+                onClick={() => {
+                  setError(null);
+                  setRemoving(d);
+                }}
               >
-                Delete
+                {say("Delete", "Verwijderen")}
               </button>
             </div>
           </article>
         ))
       ) : (
         <Empty
-          title="No property documents yet"
-          text="Drop the documents you received from the seller or agent. Viesett will identify supported documents automatically."
+          title={say(
+            "No property documents yet",
+            "Nog geen vastgoeddocumenten",
+          )}
+          text={say(
+            "Drop the documents you received from the seller or agent. Viesett will identify supported documents automatically.",
+            "Sleep hier de documenten van de verkoper of makelaar naartoe. Viesett herkent ondersteunde documenten automatisch.",
+          )}
         />
       )}
+      <section className="panel" id="checklist">
+        <div className="section-heading">
+          <h2>{say("Document checklist", "Controlelijst documenten")}</h2>
+          <button
+            className="text-button"
+            disabled={!requested.length || busy || submitting}
+            onClick={() => {
+              setError(null);
+              setSubmitting(true);
+              void api
+                .draft(data.workspace.id, requested, nl ? "nl" : "en")
+                .then((r) =>
+                  setDraft(
+                    r.generated_text +
+                      (data.requirements.some(
+                        (item) => item.applicability === "CONDITIONAL",
+                      )
+                        ? say(
+                            "\n\nFor conditional items, please confirm applicability or provide the documented reason for an exemption.",
+                            "\n\nBevestig voor de voorwaardelijke onderdelen of ze van toepassing zijn of geef de gedocumenteerde reden voor een vrijstelling.",
+                          )
+                        : ""),
+                  ),
+                )
+                .catch(setError)
+                .finally(() => setSubmitting(false));
+            }}
+          >
+            {submitting && !removing
+              ? say("Preparing request…", "Aanvraag opstellen…")
+              : say("Generate request", "Aanvraag opstellen")}{" "}
+            <ArrowUpRight size={15} />
+          </button>
+        </div>
+        <Requirements
+          items={data.requirements}
+          documents={data.documents}
+          nl={nl}
+        />
+      </section>
       {removing && (
-        <Modal title="Delete this document?" close={() => setRemoving(null)}>
+        <Modal
+          title={say("Delete this document?", "Dit document verwijderen?")}
+          close={() => {
+            if (!submitting) {
+              setRemoving(null);
+              setError(null);
+            }
+          }}
+        >
           <p>
-            {removing.filename} and its derived evidence will be removed. This
-            also clears all assistant conversations for this dossier. Findings
-            and completeness will update from the remaining sources.
+            {removing.filename}{" "}
+            {say(
+              "and its derived evidence will be removed. This also clears all assistant conversations for this dossier. Findings and completeness will update from the remaining sources.",
+              "en de bijbehorende bewijsgegevens worden verwijderd. Ook alle gesprekken met de assistent voor dit dossier verdwijnen. De bevindingen en de volledigheid worden bijgewerkt op basis van de resterende bronnen.",
+            )}
           </p>
+          <ErrorMessage error={error} />
           <button
             className="button"
-            onClick={() =>
+            disabled={submitting}
+            onClick={() => {
+              setSubmitting(true);
+              setError(null);
               void api
                 .remove(data.workspace.id, removing.id)
                 .then(() => {
@@ -336,21 +433,39 @@ export function Documents({
                   });
                 })
                 .catch(setError)
-            }
+                .finally(() => setSubmitting(false));
+            }}
           >
-            Delete document
+            {submitting
+              ? say("Removing…", "Verwijderen…")
+              : say("Delete document", "Document verwijderen")}
           </button>
           <button
             className="button secondary"
-            onClick={() => setRemoving(null)}
+            disabled={submitting}
+            onClick={() => {
+              setRemoving(null);
+              setError(null);
+            }}
           >
-            Keep document
+            {say("Keep document", "Document behouden")}
           </button>
         </Modal>
       )}
       {draft !== null && (
-        <Modal title="Request missing information" close={() => setDraft(null)}>
-          <label htmlFor="request-text">Review and edit your request</label>
+        <Modal
+          title={say(
+            "Request missing information",
+            "Ontbrekende informatie opvragen",
+          )}
+          close={() => setDraft(null)}
+        >
+          <label htmlFor="request-text">
+            {say(
+              "Review and edit your request",
+              "Controleer en bewerk je aanvraag",
+            )}
+          </label>
           <textarea
             id="request-text"
             rows={12}
@@ -359,10 +474,53 @@ export function Documents({
           />
           <CopyButton text={draft} />
           <p className="small muted">
-            Copy and send this yourself. Viesett does not contact anyone.
+            {say(
+              "Copy and send this yourself. Viesett does not contact anyone.",
+              "Kopieer en verzend dit zelf. Viesett neemt met niemand contact op.",
+            )}
           </p>
         </Modal>
       )}
     </>
+  );
+}
+
+function SourcePages({
+  data,
+  doc,
+}: {
+  data: Dossier;
+  doc: DocumentSummaryResponse;
+}) {
+  const pages = new Set<number>();
+  for (const e of data.evidence) {
+    if (e.authority !== "DOCUMENTED") continue;
+    for (const s of e.sources)
+      if (
+        s.kind === "DOCUMENT" &&
+        s.document_id === doc.id &&
+        s.page &&
+        s.page > 0 &&
+        (!doc.page_count || s.page <= doc.page_count)
+      )
+        pages.add(s.page);
+  }
+  if (!pages.size) return null;
+  return (
+    <div className="source-pages">
+      {say("Source pages", "Bronpagina’s")}{" "}
+      {[...pages]
+        .sort((a, b) => a - b)
+        .map((p) => (
+          <Link
+            key={p}
+            className="page-link"
+            aria-label={doc.filename + " · p. " + p}
+            to={`/workspaces/${data.workspace.id}/documents/${doc.id}?page=${p}`}
+          >
+            p. {p}
+          </Link>
+        ))}
+    </div>
   );
 }

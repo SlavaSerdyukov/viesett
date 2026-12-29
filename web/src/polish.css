@@ -1,0 +1,864 @@
+/* Shared buyer controls. Keep the report typography independent of the screen width. */
+:root {
+  --muted: #50635a;
+  --ink: #193f34;
+  --soft-sage: #edf2e8;
+  --edge: #d8e1d6;
+  --radius: 12px;
+  --gutter: clamp(18px, 3vw, 48px);
+}
+.language-switch {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  color: var(--forest);
+  margin: 0;
+  flex-shrink: 0;
+}
+.language-switch select {
+  margin: 0;
+  width: auto;
+  padding: 6px 3px;
+  border: 0;
+  background: transparent;
+  font-size: 13px;
+  font-weight: 600;
+  min-height: 36px;
+  cursor: pointer;
+}
+@media screen {
+  :root {
+    font-size: 15px;
+    background: #f6f8f4;
+  }
+  body {
+    overflow-wrap: anywhere;
+  }
+  :is(.button, .text-button, .icon-button, .badge) {
+    white-space: normal;
+    max-width: 100%;
+  }
+  button,
+  input,
+  select,
+  textarea {
+    max-width: 100%;
+  }
+  .button {
+    border-radius: 8px;
+    font-size: 14px;
+  }
+  .button.secondary {
+    border-color: #b6c8bc;
+  }
+  .text-button {
+    min-height: 34px;
+  }
+  .text-button:hover,
+  .finding-link:hover {
+    text-decoration: underline;
+    text-underline-offset: 3px;
+  }
+  .small,
+  .muted,
+  .page-intro p,
+  .completion-foot,
+  .document-info > p,
+  .checklist-row p,
+  .evidence-row p,
+  .question > p,
+  .finding-card > p,
+  .attention-row p,
+  .completeness > .small,
+  .assistant small {
+    font-size: 13px;
+    line-height: 1.55;
+  }
+  .eyebrow,
+  .workspace-caption {
+    font-size: 11px;
+    letter-spacing: 0.13em;
+  }
+  h1,
+  h2,
+  h3 {
+    color: var(--ink);
+    text-wrap: pretty;
+  }
+  h2,
+  .panel h2,
+  .page-intro h2 {
+    font-size: 21px;
+    line-height: 1.3;
+    letter-spacing: -0.4px;
+  }
+  h3,
+  .panel h3 {
+    line-height: 1.4;
+    font-size: 16px;
+  }
+  .panel,
+  dialog,
+  .preview,
+  .next-action,
+  .empty,
+  .upload-zone,
+  .journey-resume {
+    border-radius: var(--radius);
+    border-color: var(--edge);
+  }
+  .panel {
+    padding: clamp(18px, 2vw, 28px);
+    margin: 0 0 20px;
+  }
+  .panel > :last-child {
+    margin-bottom: 0;
+  }
+  .badge {
+    font-size: 12px;
+    line-height: 1.4;
+  }
+  dialog {
+    max-height: 90dvh;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+  }
+  dialog input:not([type="checkbox"]) {
+    min-height: 44px;
+  }
+  dialog .button {
+    margin-top: 12px;
+  }
+  .new-access {
+    margin-top: 20px;
+    padding-top: 20px;
+    border-top: 1px solid var(--edge);
+  }
+  .new-access p {
+    font-size: 14px;
+    margin-bottom: 0;
+  }
+  .error,
+  .notice {
+    border-radius: 8px;
+    line-height: 1.55;
+    font-size: 14px;
+  }
+  :is(input, textarea, select):not(
+    [type="checkbox"],
+    [type="radio"],
+    [type="file"],
+    .language-switch select,
+    .address-control input
+  ) {
+    border-color: #869d8d;
+  }
+  :focus-visible,
+  .upload-zone:focus-within {
+    outline: 3px solid #97701e;
+    outline-offset: 3px;
+  }
+  :is(h1, h2, h3, article, section, input, select, button, a) {
+    scroll-margin-block: 18px;
+  }
+  :is(
+      .workspace-main,
+      .workspace-header,
+      .section-heading,
+      .property-header,
+      .document-row,
+      .document-actions,
+      .attention-row,
+      .assistant-bar,
+      .assistant-tools,
+      .sidebar,
+      .intro-line,
+      .next-action,
+      .print-controls,
+      .print-dossier,
+      .facts,
+      .calculation,
+      .j-header,
+      .overview-columns,
+      .exposure-grid,
+      .fund-grid,
+      .address-control,
+      .checklist-row,
+      .evidence-row,
+      .dossier-footer
+    )
+    > * {
+    min-width: 0;
+  }
+  :is(
+    .section-heading,
+    .intro-line,
+    .property-meta,
+    .workspace-header,
+    .pdf-view header,
+    .print-controls,
+    .dossier-footer,
+    .resume-links,
+    .document-guide
+  ) {
+    flex-wrap: wrap;
+    gap: 10px 18px;
+  }
+  :is(.button, .text-button, .privacy-line, .address-control, .sidebar a)
+    > svg {
+    flex-shrink: 0;
+  }
+  table {
+    width: 100%;
+    border-collapse: collapse;
+  }
+  th,
+  td {
+    padding: 8px;
+    text-align: left;
+    border-bottom: 1px solid var(--edge);
+  }
+  .landing {
+    background: #f8faf6;
+  }
+  .landing-header {
+    padding: 22px var(--gutter);
+    gap: 24px;
+    border-bottom: 1px solid var(--edge);
+    max-width: 1210px;
+  }
+  .product-label {
+    margin-right: auto;
+    font-size: 13px;
+  }
+  .landing .start {
+    padding: clamp(32px, 5vw, 76px) var(--gutter) 38px;
+    max-width: 1110px;
+  }
+  .intro-copy {
+    position: relative;
+    isolation: isolate;
+    padding-right: 37%;
+  }
+  .intro-copy:after {
+    content: "";
+    position: absolute;
+    inset: auto 0 0 auto;
+    width: 36%;
+    aspect-ratio: 360/174;
+    background: url(./street.svg) center/contain no-repeat;
+    z-index: -1;
+  }
+  .intro-copy .eyebrow,
+  .privacy-line,
+  .resume-links,
+  .document-guide {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+  }
+  .intro-copy h1 {
+    text-wrap: balance;
+    font-size: clamp(42px, 4.35vw, 62px);
+    letter-spacing: -0.04em;
+    margin: 16px 0;
+  }
+  .start .lead {
+    max-width: 605px;
+    font-size: 18px;
+    line-height: 1.55;
+    margin: 0 0 34px;
+  }
+  .address-form,
+  .saved,
+  .listing-notice,
+  .preview {
+    max-width: none;
+  }
+  .address-control {
+    border-radius: var(--radius);
+    border-color: #a1b7a4;
+    padding: 10px;
+    box-shadow: 0 5px 16px #274f4110;
+  }
+  .address-form label {
+    font-size: 14px;
+  }
+  .address-control input {
+    font-size: 16px;
+  }
+  .demo-entry {
+    margin: 24px 0 0;
+    gap: 4px 12px;
+  }
+  .demo-entry small {
+    width: auto;
+    margin: 0;
+    font-size: 13px;
+  }
+  .principles {
+    margin-top: 38px;
+    gap: 26px;
+  }
+  .principles h3 {
+    font-size: 17px;
+  }
+  .principles p {
+    font-size: 14px;
+    line-height: 1.55;
+    max-width: 300px;
+  }
+  .privacy-line {
+    color: var(--muted);
+    font-size: 13px;
+    border-top: 1px solid var(--edge);
+    padding-top: 18px;
+  }
+  .saved {
+    margin: 0 0 40px;
+  }
+  .saved h2,
+  .saved .section-heading {
+    margin: 0;
+  }
+  .saved-item {
+    background: white;
+    border: 1px solid var(--edge);
+    border-radius: var(--radius);
+    padding: 10px 18px;
+    margin-top: 12px;
+    gap: 6px 20px;
+  }
+  .saved-row {
+    background: none;
+    border: none;
+    padding: 12px 0;
+    margin: 0;
+    font-weight: 600;
+  }
+  .saved-details {
+    order: 1;
+    flex: 0 0 100%;
+    min-width: 0;
+    padding: 16px 0;
+    border-top: 1px solid var(--edge);
+    font-size: 14px;
+  }
+  .resume-links {
+    gap: 20px;
+    font-weight: 600;
+  }
+  .sidebar {
+    padding: 26px 16px;
+    overflow-y: auto;
+  }
+  .sidebar .brand {
+    margin-left: 10px;
+  }
+  .sidebar nav a {
+    font-size: 14px;
+    padding: 12px;
+    gap: 10px;
+    border-left: 3px solid transparent;
+  }
+  .sidebar nav a.active {
+    background: #e5eee0;
+    border-color: var(--forest);
+    font-weight: 650;
+  }
+  .sidebar-bottom {
+    margin-top: auto;
+    padding-top: 22px;
+  }
+  .workspace-header {
+    font-size: 13px;
+    min-height: 64px;
+    height: auto;
+    padding: 10px var(--gutter);
+  }
+  .workspace-header > span {
+    margin-right: auto;
+    color: var(--muted);
+  }
+  .workspace-header > span > a {
+    font-weight: 550;
+  }
+  .dossier-content {
+    max-width: 1200px;
+    padding: 32px var(--gutter) 14px;
+  }
+  .property-header {
+    margin-bottom: 28px;
+  }
+  .property-header h1 {
+    font-size: clamp(30px, 3.2vw, 44px);
+    line-height: 1.13;
+    letter-spacing: -0.03em;
+  }
+  .property-header > .button {
+    font-size: 13px;
+    flex-shrink: 0;
+  }
+  .property-meta {
+    font-size: 13px;
+  }
+  .intro-line {
+    margin: 0 0 16px;
+  }
+  .intro-line h2,
+  .page-intro h2 {
+    font-size: 24px;
+  }
+  .overview-columns {
+    grid-template-columns: 1.15fr 1fr;
+    gap: 20px;
+  }
+  .overview-columns > .panel {
+    display: flex;
+    flex-direction: column;
+    margin: 0 0 20px;
+  }
+  .overview-columns .section-heading {
+    margin-bottom: 8px;
+  }
+  .overview-columns .text-button {
+    align-self: flex-start;
+    margin-top: auto;
+    padding-top: 14px;
+  }
+  .count {
+    font-size: 14px;
+    color: var(--muted);
+  }
+  .attention-row {
+    padding: 12px 0;
+  }
+  .attention-row strong {
+    font-size: 15px;
+    font-weight: 600;
+  }
+  .finding-link {
+    color: var(--ink);
+  }
+  .page-link {
+    display: inline-block;
+    font-size: 13px;
+    text-underline-offset: 3px;
+    text-decoration: underline;
+    margin-left: 10px;
+    padding-block: 4px;
+  }
+  .summary-lines > div {
+    border-top: 1px solid var(--edge);
+    padding-top: 12px;
+    margin-top: 12px;
+  }
+  .summary-lines p {
+    margin: 4px 0 0;
+    max-width: 78ch;
+    font-size: 14px;
+  }
+  .next-action {
+    margin: 0 0 20px;
+  }
+  .next-action li {
+    margin-top: 8px;
+    font-size: 14px;
+  }
+  .next-action ol {
+    padding-left: 22px;
+    margin-bottom: 0;
+  }
+  .next-action .button {
+    flex-shrink: 0;
+  }
+  .completion-number {
+    font-size: 26px;
+  }
+  .document-guide,
+  .journey-resume {
+    justify-content: space-between;
+    margin: 16px 0;
+  }
+  .document-guide > a {
+    font-size: 14px;
+    font-weight: 550;
+  }
+  .document-guide p {
+    margin: 0;
+  }
+  .document-info select {
+    display: block;
+    width: auto;
+  }
+  .document-info .source-pages {
+    font-size: 13px;
+    color: var(--muted);
+  }
+  .journey-resume {
+    display: flex;
+    align-items: center;
+    gap: 16px;
+    padding: 16px 20px;
+    background: var(--soft-sage);
+    border: 1px solid var(--edge);
+  }
+  .journey-resume .button {
+    flex-shrink: 0;
+  }
+  .journey-resume p {
+    margin: 4px 0;
+  }
+  .assistant-mode {
+    padding: 10px 14px;
+    border-left: 3px solid #6c9173;
+    background: var(--soft-sage);
+    font-size: 14px;
+  }
+  .assistant-help {
+    color: var(--muted);
+    font-size: 14px;
+  }
+  .assistant-prompts button {
+    text-align: left;
+    white-space: normal;
+    min-height: 44px;
+  }
+  .assistant-input textarea {
+    font-size: 16px;
+  }
+  .assistant-turn {
+    max-width: 76ch;
+  }
+  .assistant-input {
+    border-top: 1px solid var(--edge);
+    padding-top: 18px;
+  }
+  .print-tools {
+    border-bottom: 1px solid var(--edge);
+    padding-bottom: 18px;
+  }
+  .print-help {
+    font-size: 14px;
+    color: var(--muted);
+  }
+  .print-dossier,
+  .pdf-view {
+    max-width: 100%;
+  }
+  .print-dossier {
+    max-width: 980px;
+  }
+}
+@media screen and (max-width: 1000px) {
+  .overview-columns,
+  .fund-grid,
+  .exposure-grid {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 0;
+  }
+  .workspace-header {
+    gap: 6px 14px;
+  }
+  .workspace-header > span {
+    flex-basis: 100%;
+  }
+  .sidebar nav a {
+    font-size: 13px;
+    padding: 10px 6px;
+  }
+  .intro-copy {
+    padding: 0;
+  }
+  .intro-copy:after {
+    display: none;
+  }
+  .facts {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .property-header > .button,
+  .next-action .button,
+  .journey-resume .button {
+    flex-shrink: 1;
+  }
+  .next-action,
+  .journey-resume {
+    align-items: flex-start;
+    flex-direction: column;
+  }
+  .document-row {
+    flex-wrap: wrap;
+  }
+  .document-actions {
+    flex-direction: row;
+    gap: 16px;
+  }
+}
+@media screen and (max-width: 760px) {
+  .landing-header {
+    padding: 14px 18px;
+    flex-wrap: wrap;
+    gap: 6px 12px;
+  }
+  .landing-header .brand {
+    font-size: 25px;
+    margin-right: auto;
+  }
+  .landing-header .text-button {
+    font-size: 13px;
+  }
+  .intro-copy h1 {
+    font-size: clamp(39px, 8vw, 48px);
+  }
+  .start .lead {
+    font-size: 16px;
+    margin-bottom: 24px;
+  }
+  .address-control input {
+    flex: 1 1 0;
+  }
+  .address-control > svg {
+    margin: 0;
+  }
+  .principles {
+    gap: 16px;
+  }
+  .principles > div {
+    display: grid;
+    grid-template-columns: 30px 1fr;
+    gap: 4px;
+  }
+  .principles p {
+    grid-column: 2;
+  }
+  .sidebar {
+    padding: 14px 16px 6px;
+  }
+  .sidebar .brand {
+    margin: 0 0 12px;
+  }
+  .sidebar nav {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 4px;
+    overflow: visible;
+  }
+  .sidebar nav a {
+    flex-direction: column;
+    font-size: 12px;
+    gap: 4px;
+    line-height: 1.25;
+    text-align: center;
+    padding: 7px 1px;
+    border: 0;
+    border-bottom: 3px solid transparent;
+    letter-spacing: -0.15px;
+    hyphens: auto;
+  }
+  .sidebar nav a.active {
+    border-bottom-color: var(--forest);
+  }
+  .sidebar nav svg {
+    width: 18px;
+    height: 18px;
+  }
+  .workspace-header {
+    display: grid;
+    grid-template-columns: 1fr auto auto;
+    padding: 8px 16px;
+    gap: 4px 10px;
+  }
+  .workspace-header > a:first-of-type {
+    grid-column: span 2;
+  }
+  .workspace-header > a:last-of-type {
+    grid-column: 3;
+    justify-self: end;
+    width: max-content;
+    max-width: 145px;
+  }
+  .workspace-header .mobile-logout {
+    justify-self: end;
+  }
+  .workspace-header > span {
+    display: flex;
+    font-size: 12px;
+    flex: 1 0 110px;
+  }
+  .workspace-header > span svg,
+  .workspace-header > span .crumb-name {
+    display: none;
+  }
+  .workspace-header > .text-button {
+    font-size: 12px;
+  }
+  .workspace-header > a {
+    order: 2;
+  }
+  .workspace-header > a:first-of-type {
+    margin-right: auto;
+  }
+  .dossier-content {
+    padding-top: 20px;
+  }
+  .property-header {
+    gap: 8px;
+    margin-bottom: 22px;
+  }
+  .property-header h1 {
+    font-size: 27px;
+  }
+  .intro-line {
+    gap: 4px 14px;
+    margin-bottom: 12px;
+  }
+  .intro-line h2,
+  .page-intro h2 {
+    font-size: 21px;
+  }
+  .property-meta {
+    gap: 6px 10px;
+  }
+  .dossier-footer {
+    justify-content: flex-start;
+  }
+  .saved-item .saved-row {
+    flex-basis: 100%;
+    font-size: 14px;
+  }
+  .section-heading > span {
+    font-size: 12px;
+  }
+  .document-info {
+    flex: 1 1 100%;
+  }
+  .document-row > svg {
+    display: none;
+  }
+  .checklist-row,
+  .evidence-row,
+  .completion-foot,
+  .print-controls {
+    flex-wrap: wrap;
+  }
+  .assistant-tools {
+    gap: 8px;
+  }
+  .assistant-bar {
+    flex-wrap: wrap;
+  }
+  .print-dossier {
+    padding: 20px 16px;
+  }
+  .calculation > div {
+    flex-wrap: wrap;
+  }
+  .privacy-line {
+    align-items: flex-start;
+  }
+}
+.buyer-summary {
+  border-top: 2px solid var(--forest);
+  padding-top: 8px;
+}
+.buyer-summary li {
+  margin-bottom: 6px;
+}
+@media print {
+  .print-dossier {
+    font-size: 11.5px;
+    line-height: 1.42;
+    overflow-wrap: anywhere;
+  }
+  .print-dossier :is(.panel, .print-document, .completeness) {
+    padding: 12px 14px;
+    margin: 12px 0;
+  }
+  .print-dossier h2 {
+    margin-top: 16px;
+  }
+  .print-dossier
+    :is(
+      .print-document,
+      .question,
+      .finding-card,
+      .exposure,
+      .source-appendix li,
+      .buyer-summary li,
+      .print-footer
+    ) {
+    break-inside: avoid;
+  }
+  .print-dossier
+    :is(.small, .muted, .source-appendix, .citations, .document-info > p) {
+    font-size: 10.5px;
+  }
+  .print-dossier .buyer-summary p {
+    margin: 6px 0;
+  }
+  .print-dossier .buyer-summary h2 {
+    margin: 0 0 8px;
+  }
+  .print-dossier .buyer-summary ol {
+    padding-left: 20px;
+  }
+  .print-dossier .page-intro {
+    margin: 16px 0;
+  }
+  .print-dossier .print-footer {
+    margin: 18px 0 0;
+  }
+}
+
+@media print {
+  .print-dossier .completion-number {
+    font-size: 22px;
+  }
+  .print-dossier .finding-card details,
+  .print-dossier .exposure details,
+  .print-dossier .checklist-row details {
+    margin-top: 5px;
+    padding-top: 0;
+  }
+  .print-dossier .finding-card .clarify {
+    margin: 8px 0;
+    padding: 8px 12px;
+  }
+  .print-dossier .finding-card .citations,
+  .print-dossier .citation-group {
+    margin: 4px 0;
+  }
+  .print-dossier .finding-card .citation-group-label {
+    margin-right: 8px;
+  }
+  .print-dossier .finding-card .citation-group-label,
+  .print-dossier .finding-card .citation-group .citations,
+  .print-dossier .finding-card .citation-item {
+    display: inline;
+  }
+  .print-dossier .finding-card .citation-item {
+    margin-right: 10px;
+  }
+  .print-dossier .finding-card .citation-group {
+    display: block;
+  }
+  .print-dossier .source-appendix ul {
+    columns: 2;
+    column-gap: 28px;
+  }
+  .print-dossier .source-appendix li {
+    font-size: 11px;
+  }
+  .print-dossier .source-appendix h3 {
+    margin-top: 12px;
+  }
+  .notary-handoff .brand {
+    margin-top: 16px;
+  }
+  .print-dossier .print-questions {
+    break-after: avoid;
+  }
+  .print-dossier .checklist-row {
+    padding-block: 12px;
+  }
+}

@@ -1,3 +1,5 @@
+import { LanguageSwitch } from "../LanguageSwitch";
+import { say as ui } from "../language";
 import { useEffect, useRef, useState } from "react";
 import { Link, useParams, useSearchParams } from "react-router-dom";
 import { privatePdf } from "../api";
@@ -9,6 +11,7 @@ export function PdfViewer() {
   }, []);
   const { id = "", documentId = "" } = useParams(),
     [params] = useSearchParams(),
+    [attempt, retry] = useState(0),
     [url, setUrl] = useState<string | null>(null),
     [nativeViewer, setNativeViewer] = useState(true),
     [error, setError] = useState<unknown>(null);
@@ -33,49 +36,80 @@ export function PdfViewer() {
       controller.abort();
       if (objectUrl) URL.revokeObjectURL(objectUrl);
     };
-  }, [id, documentId]);
+  }, [id, documentId, attempt]);
   return (
     <main id="main" className="pdf-view">
       <h1 className="sr-only" tabIndex={-1} ref={heading}>
-        Private source document
+        {ui("Private source document", "Privébrondocument")}
       </h1>
       <header>
         <Brand />
-        <Link to={`/workspaces/${id}/documents`}>Back to documents</Link>
-        <span>Target page {page}</span>
+        <LanguageSwitch />
+        <Link to={`/workspaces/${id}/documents`}>
+          {ui("Back to documents", "Terug naar documenten")}
+        </Link>
+        <span>
+          {ui("Target page", "Doelpagina")} {page}
+        </span>
         {url && (
           <a
             className="button secondary"
             href={url}
             download="property-document.pdf"
           >
-            Download PDF
+            {ui("Download PDF", "Pdf downloaden")}
           </a>
         )}
       </header>
       <ErrorMessage error={error} />
+      {!!error && (
+        <button
+          className="button secondary"
+          onClick={() => retry((i) => i + 1)}
+        >
+          {ui("Try again", "Opnieuw proberen")}
+        </button>
+      )}
       {url && (
         <button
           className="text-button"
           onClick={() => setNativeViewer((shown) => !shown)}
         >
-          {nativeViewer ? "Use download instead" : "Show PDF viewer"}
+          {nativeViewer
+            ? ui("Use download instead", "In plaats daarvan downloaden")
+            : ui("Show PDF viewer", "Pdf-lezer tonen")}
         </button>
       )}
       {url && nativeViewer ? (
         <iframe
-          title={`Private document · target page ${page}`}
+          title={
+            ui(
+              "Private document · target page ",
+              "Privédocument · doelpagina ",
+            ) + page
+          }
           src={`${url}#page=${page}`}
           onError={() => setNativeViewer(false)}
         />
       ) : (
-        !url && !error && <Busy>Opening private document…</Busy>
+        !url &&
+        !error && (
+          <Busy>
+            {ui("Opening private document…", "Privédocument openen…")}
+          </Busy>
+        )
       )}
       <p className="small muted">
-        Target page {page}. Page navigation depends on your browser's PDF
-        viewer. No text highlighting is claimed.
+        {ui("Target page", "Doelpagina")} {page}
+        {ui(
+          ". Page navigation depends on your browser's PDF viewer. No text highlighting is claimed.",
+          ". Paginanavigatie hangt af van de pdf-lezer in je browser. Tekstmarkering is niet gegarandeerd.",
+        )}
         {url &&
-          " If native PDF rendering is unavailable or blank, use Download PDF above. The file has already been fetched through your private session."}
+          ui(
+            " If native PDF rendering is unavailable or blank, use Download PDF above. The file has already been fetched through your private session.",
+            " Gebruik Pdf downloaden als het document niet verschijnt. Het bestand is al opgehaald via je privésessie.",
+          )}
       </p>
     </main>
   );

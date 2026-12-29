@@ -4,7 +4,7 @@ export type Access = {
   working: boolean;
   connect: (token: string) => void;
   disconnect: () => void;
-  request: (action: () => Promise<void>) => void;
+  request: (action: () => Promise<void>, existingOnly?: boolean) => void;
   uploads: (action: () => Promise<void>) => void;
 };
 export const AccessContext = createContext<Access>(null!);

@@ -1,3 +1,4 @@
+import { say as ui } from "./language";
 import {
   useEffect,
   useLayoutEffect,
@@ -41,13 +42,16 @@ export function ErrorMessage({ error }: { error: unknown }) {
     <p className="error" role="alert">
       {error instanceof Error
         ? error.message
-        : "This action could not be completed. Please try again."}
+        : ui(
+            "This action could not be completed. Please try again.",
+            "Deze actie is niet gelukt. Probeer opnieuw.",
+          )}
     </p>
   ) : null;
 }
 
 export function Busy({
-  children = "Loading your dossier…",
+  children = ui("Loading your dossier…", "Je dossier laden…"),
 }: {
   children?: ReactNode;
 }) {
@@ -69,7 +73,11 @@ export function Brand({ linked = true }: { linked?: boolean }) {
     </>
   );
   return linked ? (
-    <Link className="brand" to="/" aria-label="Viesett home">
+    <Link
+      className="brand"
+      to="/"
+      aria-label={ui("Viesett home", "Startpagina Viesett")}
+    >
       {mark}
     </Link>
   ) : (
@@ -124,7 +132,7 @@ export function Modal({
     >
       <button
         className="icon-button dialog-close"
-        aria-label="Close dialog"
+        aria-label={ui("Close dialog", "Venster sluiten")}
         onClick={close}
       >
         <X size={20} />
@@ -162,7 +170,7 @@ export function Empty({ title, text }: { title: string; text: string }) {
 
 export function CopyButton({
   text,
-  children = "Copy text",
+  children = ui("Copy text", "Tekst kopiëren"),
 }: {
   text: string;
   children?: ReactNode;
@@ -177,7 +185,9 @@ export function CopyButton({
           void (async () => {
             try {
               if (!navigator.clipboard)
-                throw new Error("Clipboard unavailable");
+                throw new Error(
+                  ui("Clipboard unavailable", "Klembord niet beschikbaar"),
+                );
               await navigator.clipboard.writeText(text);
               setDone(true);
             } catch {
@@ -189,14 +199,19 @@ export function CopyButton({
         {done ? (
           <>
             <Check size={14} />
-            Copied
+            {ui("Copied", "Gekopieerd")}
           </>
         ) : (
           children
         )}
       </button>
       {failed && (
-        <span role="status">Select the text to copy it manually.</span>
+        <span role="status">
+          {ui(
+            "Select the text to copy it manually.",
+            "Selecteer de tekst om die zelf te kopiëren.",
+          )}
+        </span>
       )}
     </>
   );
@@ -207,8 +222,10 @@ export function Completeness({ value }: { value: CompletenessResponse }) {
     <section className="completeness panel">
       <div className="section-heading">
         <div>
-          <div className="eyebrow">Information, not risk</div>
-          <h2>Dossier completeness</h2>
+          <div className="eyebrow">
+            {ui("Information, not risk", "Volledigheid van informatie")}
+          </div>
+          <h2>{ui("Dossier completeness", "Volledigheid van het dossier")}</h2>
         </div>
         {value.percentage != null && (
           <span className="completion-number">{value.percentage}%</span>
@@ -217,26 +234,44 @@ export function Completeness({ value }: { value: CompletenessResponse }) {
       {value.applicable_count > 0 ? (
         <>
           <progress
-            aria-label="Dossier completeness"
+            aria-label={ui(
+              "Dossier completeness",
+              "Volledigheid van het dossier",
+            )}
             value={value.completed_count}
             max={Math.max(1, value.applicable_count)}
           />
           <div className="completion-foot">
             <strong>
-              {value.completed_count} of {value.applicable_count} applicable
-              checks complete
+              {value.completed_count} {ui("of", "van")} {value.applicable_count}{" "}
+              {ui(
+                "applicable checks complete",
+                "toepasselijke controles afgerond",
+              )}
             </strong>
             <span>{label(value.state)}</span>
           </div>
         </>
       ) : (
-        <strong>Document requirements not yet established</strong>
+        <strong>
+          {ui(
+            "Document requirements not yet established",
+            "Documentvereisten nog niet vastgesteld",
+          )}
+        </strong>
       )}
       <p className="small muted">
         {value.conditional_count
-          ? `${value.conditional_count} conditional checks await applicability information and are excluded from the percentage. `
+          ? value.conditional_count +
+            ui(
+              " conditional checks await applicability information and are excluded from the percentage. ",
+              " voorwaardelijke controles wachten op verduidelijking en tellen niet mee in het percentage. ",
+            )
           : ""}
-        Completeness does not certify that the property has no issues.
+        {ui(
+          "Completeness does not certify that the property has no issues.",
+          "Een volledig dossier garandeert niet dat het pand vrij is van problemen.",
+        )}
       </p>
     </section>
   );
@@ -246,39 +281,54 @@ export function PropertyFacts({ property }: { property: Dossier["property"] }) {
   return (
     <dl className="facts">
       <div>
-        <dt>Building unit</dt>
+        <dt>{ui("Building unit", "Gebouweenheid")}</dt>
         <dd>
           {property.unit_id
-            ? "Matched to the official address"
-            : "Not confirmed"}
+            ? ui(
+                "Matched to the official address",
+                "Gekoppeld aan het officiële adres",
+              )
+            : ui("Not confirmed", "Onbevestigd")}
         </dd>
       </div>
       <div>
-        <dt>Parcel{property.parcels.length !== 1 ? "s" : ""}</dt>
+        <dt>
+          {property.parcels.length === 1
+            ? ui("Parcel", "Perceel")
+            : ui("Parcels", "Percelen")}
+        </dt>
         <dd>
           {property.parcels.length
             ? property.parcels.join(" · ")
-            : "Not available"}
+            : ui("Not available", "Niet beschikbaar")}
         </dd>
       </div>
       <div>
-        <dt>Flood information</dt>
+        <dt>{ui("Flood information", "Overstromingsinformatie")}</dt>
         <dd>
-          Official automatic score unavailable{" "}
+          {ui(
+            "Official automatic score unavailable",
+            "Geen automatische officiële score beschikbaar",
+          )}{" "}
           <a
             href={SOURCE_CATALOG.FLOOD.human_url}
             target="_blank"
             rel="noreferrer"
           >
-            Check via Waterinfo <ArrowUpRight size={13} />
+            {ui("Check via Waterinfo", "Controleren via Waterinfo")}{" "}
+            <ArrowUpRight size={13} />
           </a>
         </dd>
       </div>
       <div>
-        <dt>Last official refresh</dt>
+        <dt>{ui("Last official refresh", "Laatste officiële bijwerking")}</dt>
         <dd>
           {date(property.last_refreshed)}
-          {property.stale && " · Previous data, refresh needed"}
+          {property.stale &&
+            ui(
+              " · Previous data, refresh needed",
+              " · Eerdere gegevens, vernieuwen nodig",
+            )}
         </dd>
       </div>
     </dl>

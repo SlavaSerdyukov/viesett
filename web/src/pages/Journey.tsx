@@ -438,6 +438,10 @@ export function Journey({
       (!recipient || a.recipient === recipient),
   );
   const open = view.actions.filter((a) => !closed(a));
+  const next =
+    open.find((a) => a.status === "IN_PROGRESS") ??
+    open.find((a) => a.stage === view.focus && a.status === "OPEN") ??
+    open.find((a) => a.status === "OPEN");
   function edit(task?: Action) {
     setError("");
     setNotice("");
@@ -468,6 +472,37 @@ export function Journey({
           </button>
         </div>
       </header>
+      <div className="journey-resume">
+        <div>
+          <p className="small">
+            {t("Requested", "Aangevraagd")} ·{" "}
+            {open.filter((a) => a.status === "REQUESTED").length}　
+            {t("Awaiting response", "Wacht op antwoord")} ·{" "}
+            {open.filter((a) => a.status === "AWAITING").length}
+          </p>
+          {next && (
+            <strong>
+              {t("Next suggestion · ", "Volgende suggestie · ")}
+              {nl ? next.title_nl : next.title}
+            </strong>
+          )}
+          <p className="small">
+            {t(
+              "Marking a task done only updates your plan. Open checks stay in the document checklist.",
+              "Een taak afvinken wijzigt alleen je planning. Open controles blijven in de documentenlijst.",
+            )}
+          </p>
+        </div>
+        {next && (
+          <button
+            className="button secondary"
+            disabled={disabled}
+            onClick={() => edit(next)}
+          >
+            {t("Resume task", "Taak hervatten")}
+          </button>
+        )}
+      </div>
       <div
         className="j-stages"
         role="group"

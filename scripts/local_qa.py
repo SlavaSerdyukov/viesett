@@ -3,6 +3,7 @@
 import argparse
 import fcntl
 import os
+import re
 import shutil
 import signal
 import subprocess
@@ -15,7 +16,7 @@ ROOT = Path(__file__).resolve().parents[1]
 WEB = ROOT / "web"
 PYTHON = str(ROOT / ".venv/bin/python")
 QA = ROOT / ".local/qa"
-STAGES = ("smoke", "backend", "web", "ocr", "browser")
+STAGES = ("migrations", "smoke", "backend", "web", "ocr", "browser")
 
 
 def interrupt(signum: int, frame: FrameType | None) -> None:
@@ -65,7 +66,7 @@ def run(env: dict[str, str], *args: str, cwd: Path = ROOT) -> None:
             raise
 
 
-def start_database(env: dict[str, str], work: Path) -> None:
+def start_database(env: dict[str, str], work: Path, *, migrations: bool = False) -> None:
     data = str(work / "pg")
     run(env, "initdb", "-D", data, "-U", "qa", "--no-locale", "-E", "UTF8", "--no-sync")
     # The private socket is inside mkdtemp's 0700 directory. No TCP listener.
@@ -82,6 +83,22 @@ def start_database(env: dict[str, str], work: Path) -> None:
         "start",
     )
     run(env, "createdb", "--maintenance-db=postgres", "viesett_qa")
+    if migrations:
+        # Replay the CI migration sequence without a shell or inherited connection settings.
+        steps = 0
+        for line in (ROOT / ".github/workflows/ci.yml").read_text().splitlines():
+            cmd = line.strip().removeprefix("- run: uv run ")
+            if re.fullmatch(r"alembic (check|(upgrade|downgrade) [a-z0-9]+)", cmd):
+                run(env, PYTHON, "-m", *cmd.split())
+            elif re.fullmatch(r"python scripts/verify_[a-z0-9]+_upgrade\.py( [a-z0-9-]+)?", cmd):
+                run(env, PYTHON, *cmd.split()[1:])
+            else:
+                continue
+            steps += 1
+        if steps < 64:
+            raise RuntimeError("Review the CI migration sequence before using this runner")
+        print(f"[qa] migration steps: {steps}")
+        return
     run(env, PYTHON, "-m", "alembic", "upgrade", "head")
     run(env, PYTHON, "-m", "alembic", "check")
 
@@ -98,6 +115,30 @@ def check_ocr(env: dict[str, str]) -> None:
         "scripts/verify_portable_ocr.py",
         *(args if fonts.is_dir() else []),
     )
+
+
+def browser_groups(group: str) -> list[tuple[str, list[str], list[str]]]:
+    devices = ["desktop", "tablet", "mobile"]
+    tagged = {
+        "reliability": ["desktop", "mobile", "tablet"],
+        "purchase": devices,
+        "assistant": devices,
+        "context-review": devices,
+        "polish": ["desktop"],
+        "hotfix": ["desktop"],
+        "background-ocr": ["desktop"],
+    }
+    if group in ("firefox", "webkit"):
+        return [(group, [group], [])]
+    if group != "matrix":
+        return [(group, ["desktop"], ["--grep", f"@{group}"])]
+    excluded = "|".join(f"@{name}" for name in tagged)
+    return [
+        *((p, [p], ["--grep-invert", excluded]) for p in devices),
+        *((k, v, ["--grep", f"@{k}"]) for k, v in tagged.items()),
+        ("webkit", ["webkit"], []),
+        ("firefox", ["firefox"], []),
+    ]
 
 
 def check(stage: str, work: Path, env: dict[str, str], group: str) -> None:
@@ -119,20 +160,22 @@ def check(stage: str, work: Path, env: dict[str, str], group: str) -> None:
         )
         return
 
-    start_database(env, work)
+    start_database(env, work, migrations=stage == "migrations")
+    if stage == "migrations":
+        return
     if stage == "browser":
-        run(
-            env,
-            "node_modules/.bin/playwright",
-            "test",
-            "--project",
-            "desktop",
-            "--grep",
-            f"@{group}",
-            "--output",
-            str(work / "results"),
-            cwd=WEB,
-        )
+        for name, projects, filters in browser_groups(group):
+            print("[qa] browser", name, flush=True)
+            run(
+                env | ({"VIESETT_ASSISTANT_PROVIDER": "disabled"} if name == "purchase" else {}),
+                "node_modules/.bin/playwright",
+                "test",
+                *(arg for project in projects for arg in ("--project", project)),
+                *filters,
+                "--output",
+                str(work / "results" / name),
+                cwd=WEB,
+            )
         return
     # Keep the repository's full coverage settings and threshold for the backend stage.
     args = [f"--cov-report=xml:{work}/coverage.xml"]
@@ -186,6 +229,10 @@ def main() -> None:
         "--group",
         default="hotfix",
         choices=(
+            "matrix",
+            "firefox",
+            "webkit",
+            "polish",
             "hotfix",
             "reliability",
             "assistant",

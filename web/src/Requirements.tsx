@@ -1,17 +1,33 @@
+import { say as ui } from "./language";
 import { Badge } from "./components";
 import type { Requirement, DocumentSummaryResponse as Doc } from "./contracts";
 import { kind, label } from "./copy";
 
 export function conditionalExplanation(item: Requirement) {
   if (item.kind === "ASBESTOS_CERTIFICATE")
-    return "The relevant construction date, accessible area and transfer conditions are not yet established.";
+    return ui(
+      "The relevant construction date, accessible area and transfer conditions are not yet established.",
+      "De relevante bouwdatum, toegankelijke oppervlakte en overdrachtsvoorwaarden staan nog niet vast.",
+    );
   if (item.kind === "EPC")
-    return "The type of transfer and any applicable exceptions need reliable confirmation.";
+    return ui(
+      "The type of transfer and any applicable exceptions need reliable confirmation.",
+      "Het soort overdracht en eventuele uitzonderingen moeten betrouwbaar worden bevestigd.",
+    );
   if (item.kind === "ELECTRICAL_INSPECTION")
-    return "Installation history, previous inspections and the transfer situation can change which report is needed.";
+    return ui(
+      "Installation history, previous inspections and the transfer situation can change which report is needed.",
+      "De installatiegeschiedenis, eerdere keuringen en de overdrachtssituatie bepalen mee welk verslag nodig is.",
+    );
   if (item.kind === "SOIL_CERTIFICATE")
-    return "The transfer type and coverage of the official parcels still need confirmation.";
-  return "We need reliable information to establish whether this check applies.";
+    return ui(
+      "The transfer type and coverage of the official parcels still need confirmation.",
+      "De aard van de overdracht en de dekking van de officiële percelen moeten nog worden bevestigd.",
+    );
+  return ui(
+    "We need reliable information to establish whether this check applies.",
+    "We hebben betrouwbare informatie nodig om te bepalen of deze controle van toepassing is.",
+  );
 }
 
 export function Requirements({
@@ -54,59 +70,99 @@ export function Requirements({
           </strong>
           <p>
             {r.applicability_basis === "BUYER_CONTEXT"
-              ? "Based on your planned purchase. Confirm whether this check applies."
+              ? ui(
+                  "Based on your planned purchase. Confirm whether this check applies.",
+                  "Op basis van je voorgenomen aankoop. Bevestig of deze controle van toepassing is.",
+                )
               : conditional
                 ? conditionalExplanation(r)
                 : r.reason}
           </p>
           {conditional && (
             <p className="small">
-              Not counted as a confirmed missing requirement.
+              {ui(
+                "Not counted as a confirmed missing requirement.",
+                "Telt niet mee als een bevestigd ontbrekend vereiste.",
+              )}
               {interactive &&
-                " No answer is needed unless a specific transaction question is shown."}
+                ui(
+                  " No answer is needed unless a specific transaction question is shown.",
+                  " Je hoeft alleen te antwoorden als je een specifieke vraag over de overdracht krijgt.",
+                )}
             </p>
           )}
           {r.presence === "PRESENT" && r.applicability === "CONDITIONAL" && (
             <p className="small">
-              Available document; applicability still needs confirmation.
+              {ui(
+                "Available document; applicability still needs confirmation.",
+                "Document beschikbaar. De toepasselijkheid moet nog worden bevestigd.",
+              )}
             </p>
           )}
           {conditional && (
             <details>
-              <summary>Check details</summary>
+              <summary>{ui("Check details", "Details bekijken")}</summary>
               <p>{r.reason}</p>
             </details>
           )}
         </div>
-        <Badge status={conditional ? "CONDITIONAL" : r.presence} />
+        <Badge
+          status={
+            conditional
+              ? "CONDITIONAL"
+              : r.presence === "MISSING" &&
+                  ["NOT_REQUIRED", "NOT_YET_EFFECTIVE"].includes(
+                    r.applicability,
+                  )
+                ? r.applicability
+                : r.presence
+          }
+        />
       </div>
     ));
   }
   return (
     <>
-      <h3>Required now</h3>
+      <h3>{ui("Required now", "Nu vereist")}</h3>
       {required.length ? (
         <>
           <p className="small">
-            Missing information for {required.length} confirmed applicable check
-            {required.length === 1 ? "" : "s"}. A data gap does not by itself
-            establish a legally blocked sale.
+            {ui("Missing information for", "Informatie ontbreekt voor")}{" "}
+            {required.length}{" "}
+            {ui("confirmed applicable check", "toepasselijke controle")}
+            {required.length === 1 ? "" : "s"}
+            {ui(
+              ". A data gap does not by itself establish a legally blocked sale.",
+              ". Ontbrekende gegevens op zich betekenen niet dat de verkoop wettelijk geblokkeerd is.",
+            )}
           </p>
           {rows(required)}
         </>
       ) : items.some((r) => r.applicability === "REQUIRED") ? (
         <p>
-          No confirmed required documents are missing from the checks
-          established so far.
+          {ui(
+            "No confirmed required documents are missing from the checks established so far.",
+            "Voor de vastgestelde controles ontbreken geen bevestigde verplichte documenten.",
+          )}
         </p>
       ) : (
-        <p>Document requirements are still being established.</p>
+        <p>
+          {ui(
+            "Document requirements are still being established.",
+            "Welke documenten vereist zijn wordt nog onderzocht.",
+          )}
+        </p>
       )}
-      <h3>May apply</h3>
+      <h3>{ui("May apply", "Mogelijk van toepassing")}</h3>
       {may.length ? (
         rows(may, true)
       ) : (
-        <p>No additional conditional checks await applicability information.</p>
+        <p>
+          {ui(
+            "No additional conditional checks await applicability information.",
+            "Er zijn geen andere voorwaardelijke controles waarvoor informatie over de toepasselijkheid ontbreekt.",
+          )}
+        </p>
       )}
       <h3>{say("Received", "Ontvangen")}</h3>
       {!!supplied.length && (
@@ -122,7 +178,7 @@ export function Requirements({
         <p>
           {supplied.length || items.some((r) => r.document_ids.length)
             ? say(
-                "Checks remain open. See each file below for missing details, dates and scope.",
+                "Checks remain open. See each file for missing details, dates and scope.",
                 "De controles staan nog open. Bekijk per bestand de ontbrekende gegevens, datums en reikwijdte.",
               )
             : say(
@@ -133,7 +189,12 @@ export function Requirements({
       )}
       {!!other.length && (
         <details className="requirements-deferred">
-          <summary>Not required now / not yet applicable</summary>
+          <summary>
+            {ui(
+              "Not required now / not yet applicable",
+              "Nu niet vereist / nog niet van toepassing",
+            )}
+          </summary>
           {rows(other)}
         </details>
       )}

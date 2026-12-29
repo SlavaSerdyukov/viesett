@@ -1,3 +1,6 @@
+import { LanguageSwitch } from "../LanguageSwitch";
+import { say } from "../language";
+import { SavedStatus } from "./SavedStatus";
 import { useLayoutEffect, useRef, useState, type FormEvent } from "react";
 import { Link, useLocation, useNavigate } from "react-router-dom";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
@@ -60,7 +63,10 @@ export function Start({
     } catch (error) {
       if (error instanceof ApiError && [409, 410, 422].includes(error.status)) {
         throw new Error(
-          "This creation attempt can’t be reused. Check My dossiers before starting a new property check.",
+          say(
+            "This creation attempt can’t be reused. Check My dossiers before starting a new property check.",
+            "Deze poging kan niet worden hergebruikt. Controleer Mijn dossiers voordat je een nieuw onderzoek start.",
+          ),
         );
       }
       throw error;
@@ -74,9 +80,16 @@ export function Start({
   }, [dossierDeleted, location.key]);
   const access = useAccess(),
     navigate = useNavigate();
+  const savedHeading = useRef<HTMLHeadingElement>(null);
+  const address = useRef<HTMLInputElement>(null);
+  useLayoutEffect(() => {
+    if (access.connected && location.hash === "#dossiers")
+      savedHeading.current?.focus();
+    if (location.hash === "#address") address.current?.focus();
+  }, [access.connected, location.key, location.hash]);
   const saved = useQuery({
     queryKey: ["workspaces"],
-    queryFn: api.workspaces,
+    queryFn: ({ signal }) => api.workspaces(signal),
     enabled: access.connected,
   });
   async function check(e?: FormEvent) {
@@ -112,46 +125,143 @@ export function Start({
     <div className="landing">
       <header className="landing-header">
         <Brand />
-        <span className="product-label">A clearer view before you buy</span>
+        <span className="product-label">
+          {say("Flanders, Belgium", "Vlaanderen, België")}
+        </span>
+        <LanguageSwitch />
         {access.connected ? (
           <button className="text-button" onClick={access.disconnect}>
-            Log out
+            {say("Log out", "Afmelden")}
           </button>
         ) : (
           <button
             className="text-button"
-            onClick={() => access.request(async () => {})}
+            onClick={() =>
+              access.request(async () => {
+                navigate("/#dossiers");
+              }, true)
+            }
           >
-            Open my dossiers <ArrowUpRight size={15} />
+            {say("Open my dossiers", "Mijn dossiers openen")}{" "}
+            <ArrowUpRight size={15} />
           </button>
         )}
       </header>
       <main id="main" className="start">
-        <div className="eyebrow">
-          <span className="small-line" /> Buyer-side property due diligence
+        {access.connected && (
+          <section
+            id="dossiers"
+            className="saved"
+            aria-labelledby="saved-heading"
+          >
+            <div className="section-heading">
+              <h2 id="saved-heading" tabIndex={-1} ref={savedHeading}>
+                {say("Your dossiers", "Je dossiers")}
+              </h2>
+              <a href="#address" className="text-button">
+                {say("Check another address", "Ander adres controleren")} ↓
+              </a>
+            </div>
+            {saved.isPending && <Busy />}
+            {saved.isError && (
+              <p role="alert">
+                {say(
+                  "Your dossiers couldn’t be loaded.",
+                  "Je dossiers konden niet worden geladen.",
+                )}{" "}
+                <button
+                  className="text-button"
+                  onClick={() => void saved.refetch()}
+                >
+                  {say("Try again", "Opnieuw proberen")}
+                </button>
+              </p>
+            )}
+            {saved.data?.length === 0 && (
+              <p>
+                {say(
+                  "No dossiers in this account yet. Check an address below to begin.",
+                  "Nog geen dossiers in dit account. Controleer hieronder een adres om te beginnen.",
+                )}
+              </p>
+            )}
+            {saved.data?.map((w) => (
+              <div key={w.id} className="saved-item">
+                <Link to={`/workspaces/${w.id}/overview`} className="saved-row">
+                  <FolderOpen size={18} />
+                  <span>
+                    {w.canonical_address ??
+                      say("Property to be resolved", "Pand nog te bevestigen")}
+                  </span>
+                  {w.is_demo && (
+                    <small className="badge">
+                      {say("Demo data", "Demogegevens")}
+                    </small>
+                  )}
+                  <ChevronRight size={17} />
+                </Link>
+                <SavedStatus
+                  id={w.id}
+                  name={
+                    w.canonical_address ??
+                    say("Unresolved property", "Onbevestigd pand")
+                  }
+                />
+                <DeleteDossier
+                  id={w.id}
+                  address={
+                    w.canonical_address ??
+                    say("Unresolved property", "Onbevestigd pand")
+                  }
+                />
+              </div>
+            ))}
+          </section>
+        )}
+        <div className="intro-copy">
+          <div className="eyebrow">
+            <span className="small-line" />
+            {say("Property review for buyers", "Woningonderzoek voor kopers")}
+          </div>
+          <h1 ref={title} tabIndex={-1}>
+            {access.connected
+              ? say("Check a property", "Een pand controleren")
+              : say("Know what you're buying", "Weet wat je koopt")}
+            <span className="brand-dot">.</span>
+          </h1>
+          <p className="lead">
+            {say(
+              "Check a Flemish address, review the documents and prepare questions for your seller or notary.",
+              "Controleer een Vlaams adres, bekijk de documenten en bereid vragen voor de verkoper of notaris voor.",
+            )}
+          </p>
         </div>
-        <h1 ref={title} tabIndex={-1}>
-          Check a property
-          <br />
-          before you buy<span className="brand-dot">.</span>
-        </h1>
-        <p className="lead">
-          Know what you're buying. See what's missing.
-          <br />
-          Understand what to ask next.
-        </p>
-        {dossierDeleted && <p role="status">Dossier deleted.</p>}
+        {dossierDeleted && (
+          <p role="status">{say("Dossier deleted.", "Dossier verwijderd.")}</p>
+        )}
         <form className="address-form" onSubmit={check}>
-          <label htmlFor="address">Enter the property address</label>
+          <label htmlFor="address">
+            {say(
+              "Enter the property address",
+              "Voer het adres van het pand in",
+            )}
+          </label>
           <div className="address-control">
             <Search size={20} />
             <input
+              ref={address}
               id="address"
               name="address"
               placeholder={
                 listingLinks
-                  ? "Immoweb link or street, house number, city"
-                  : "Street, house number, city"
+                  ? say(
+                      "Immoweb link or street, house number, city",
+                      "Immoweb-link of straat, huisnummer, gemeente",
+                    )
+                  : say(
+                      "Street, house number, city",
+                      "Straat, huisnummer, gemeente",
+                    )
               }
               value={selection.query}
               onChange={(e) => {
@@ -169,44 +279,72 @@ export function Start({
               autoComplete="street-address"
             />
             <button className="button" disabled={busy}>
-              Check property <ArrowRight size={17} />
+              {say("Check property", "Pand controleren")}{" "}
+              <ArrowRight size={17} />
             </button>
           </div>
         </form>
         <p className="small muted">
           {demo
-            ? "Demo addresses: Teststraat 42, 9000 Gent and Teststraat 42 bus 1, 9000 Gent. Real addresses are not looked up in this mode."
+            ? say(
+                "Demo addresses: Teststraat 42, 9000 Gent and Teststraat 42 bus 1, 9000 Gent. Real addresses are not looked up in this mode.",
+                "Demoadressen: Teststraat 42, 9000 Gent en Teststraat 42 bus 1, 9000 Gent. In deze modus worden geen echte adressen opgezocht.",
+              )
             : listingLinks
-              ? "Paste an Immoweb listing link or enter an address. Review the official property before creating its private dossier."
-              : "Address queries are checked with official public sources. Preview history is not saved."}
+              ? say(
+                  "Paste an Immoweb listing link or enter an address. Review the official property before creating its private dossier.",
+                  "Plak een Immoweb-link of voer een adres in. Controleer het officiële pand voordat je een privédossier aanmaakt.",
+                )
+              : say(
+                  "Address queries are checked with official public sources. Preview history is not saved.",
+                  "Adressen worden bij officiële openbare bronnen gecontroleerd. De geschiedenis van de voorvertoningen wordt niet bewaard.",
+                )}
         </p>
         {listing && (
           <div
             className="listing-notice"
             role="status"
-            aria-label="Listing address result"
+            aria-label={say(
+              "Listing address result",
+              "Adres uit de advertentie",
+            )}
           >
             {listing.status === "ADDRESS_FOUND" ? (
               <p>
-                Address from the listing:{" "}
-                <strong>{listing.address_query}</strong>. The listing is
-                unverified; official records are checked separately.
+                {say("Address from the listing:", "Adres uit de advertentie:")}{" "}
+                <strong>{listing.address_query}</strong>
+                {say(
+                  ". The listing is unverified; official records are checked separately.",
+                  ". De advertentie is niet geverifieerd. De officiële registers worden apart gecontroleerd.",
+                )}
               </p>
             ) : (
               <p>
                 {listing.status === "UNSUPPORTED_LINK"
-                  ? "Use an Immoweb property listing link, or enter the full property address."
+                  ? say(
+                      "Use an Immoweb property listing link, or enter the full property address.",
+                      "Gebruik een Immoweb-link naar een pand of voer het volledige adres in.",
+                    )
                   : listing.status === "DISABLED"
-                    ? "Listing import is unavailable in this mode. Enter the full property address to continue."
+                    ? say(
+                        "Listing import is unavailable in this mode. Enter the full property address to continue.",
+                        "Advertenties importeren is in deze modus niet beschikbaar. Voer het volledige adres in.",
+                      )
                     : listing.status === "ADDRESS_REQUIRED"
-                      ? "The listing does not publish an unambiguous full address. Enter the street, number, postcode and municipality to continue."
-                      : "The listing could not be read. You can continue by entering the full property address."}
+                      ? say(
+                          "The listing does not publish an unambiguous full address. Enter the street, number, postcode and municipality to continue.",
+                          "De advertentie bevat geen eenduidig volledig adres. Voer straat, nummer, postcode en gemeente in.",
+                        )
+                      : say(
+                          "The listing could not be read. You can continue by entering the full property address.",
+                          "De advertentie kon niet worden gelezen. Voer het volledige adres in om verder te gaan.",
+                        )}
               </p>
             )}
           </div>
         )}
         <ErrorMessage error={error} />
-        {busy && <Busy>Finding the property…</Busy>}
+        {busy && <Busy>{say("Finding the property…", "Pand zoeken…")}</Busy>}
         {preview && (
           <PreviewCard
             busy={access.working}
@@ -219,7 +357,9 @@ export function Start({
         )}
         {demo && (
           <div className="demo-entry">
-            <span>Want to take a look around?</span>
+            <span>
+              {say("Want to take a look around?", "Eerst even rondkijken?")}
+            </span>
             <button
               className="text-button"
               onClick={() =>
@@ -228,61 +368,63 @@ export function Start({
                 )
               }
             >
-              Explore a sample dossier <ArrowRight size={16} />
+              {say("Explore a sample dossier", "Voorbeelddossier bekijken")}{" "}
+              <ArrowRight size={16} />
             </button>
-            <small>Fictional data. No personal documents needed.</small>
+            <small>
+              {say(
+                "Fictional data. No personal documents needed.",
+                "Fictieve gegevens. Geen persoonlijke documenten nodig.",
+              )}
+            </small>
           </div>
-        )}
-        {access.connected && saved.data && saved.data.length > 0 && (
-          <section className="saved">
-            <h2>Your dossiers</h2>
-            {saved.data.map((w) => (
-              <div key={w.id} className="saved-item">
-                <Link to={`/workspaces/${w.id}/overview`} className="saved-row">
-                  <FolderOpen size={18} />
-                  <span>
-                    {w.canonical_address ?? "Property to be resolved"}
-                  </span>
-                  {w.is_demo && <small className="badge">Demo data</small>}
-                  <ChevronRight size={17} />
-                </Link>
-                <DeleteDossier
-                  id={w.id}
-                  address={w.canonical_address ?? "Unresolved property"}
-                />
-              </div>
-            ))}
-          </section>
         )}
         <div className="principles">
           <div>
             <ShieldCheck />
-            <h3>Start with the source</h3>
+            <h3>{say("Start with the source", "Begin bij de bron")}</h3>
             <p>
-              Official records and the documents you receive, with references
-              you can follow.
+              {say(
+                "Official records and the documents you receive, with references you can follow.",
+                "Officiële registers en ontvangen documenten, met verwijzingen die je kunt volgen.",
+              )}
             </p>
           </div>
           <div>
             <ListChecks />
-            <h3>See the missing pieces</h3>
+            <h3>{say("See the missing pieces", "Bekijk wat ontbreekt")}</h3>
             <p>
-              One clear checklist of available, missing and conditional
-              information.
+              {say(
+                "One clear checklist of available, missing and conditional information.",
+                "Eén duidelijke lijst van beschikbare, ontbrekende en voorwaardelijke informatie.",
+              )}
             </p>
           </div>
           <div>
             <MessageSquare />
-            <h3>Know what to ask</h3>
+            <h3>{say("Know what to ask", "Weet wat je moet vragen")}</h3>
             <p>
-              Specific questions to clarify with your seller, syndic or notary.
+              {say(
+                "Specific questions to clarify with your seller, syndic or notary.",
+                "Gerichte vragen voor je verkoper, syndicus of notaris.",
+              )}
             </p>
           </div>
         </div>
+        <p className="privacy-line">
+          <ShieldCheck size={17} aria-hidden />
+          {say(
+            "PDFs are reviewed in your private dossier. Viesett highlights what needs checking. It cannot certify a property or replace professional advice.",
+            "Pdf’s worden in je privédossier onderzocht. Viesett toont wat je moet controleren, maar geeft geen garanties en vervangt geen professioneel advies.",
+          )}
+        </p>
       </main>
       <footer className="landing-footer">
-        Viesett · Property information for informed decisions
-        <span>Flanders, Belgium</span>
+        {say(
+          "Viesett · Property information for informed decisions",
+          "Viesett · Vastgoedinformatie voor weloverwogen beslissingen",
+        )}
+        <span>{say("Flanders, Belgium", "Vlaanderen, België")}</span>
       </footer>
     </div>
   );
@@ -294,7 +436,7 @@ export function PreviewCard({
   choose,
   check,
   create,
-  actionLabel = "Create buyer dossier",
+  actionLabel = say("Create buyer dossier", "Koopdossier aanmaken"),
   busy = false,
 }: {
   preview: PreviewResponse;
@@ -313,50 +455,82 @@ export function PreviewCard({
     <section
       ref={result}
       tabIndex={-1}
-      aria-label="Property preview result"
+      aria-label={say(
+        "Property preview result",
+        "Resultaat van het woningonderzoek",
+      )}
       className="preview panel"
       aria-live="polite"
     >
       <div className="eyebrow">
-        {preview.is_demo ? "Demo property preview" : "Property preview"}
+        {preview.is_demo
+          ? say("Demo property preview", "Voorbeeld van een fictief pand")
+          : say("Property preview", "Voorvertoning van het pand")}
       </div>
       {preview.status === "UPSTREAM_UNAVAILABLE" ? (
         <>
           <h2>
             {preview.property.status === "INVALID_SOURCE_RESPONSE"
-              ? "Official source response could not be confirmed"
-              : "Official source temporarily unavailable"}
+              ? say(
+                  "Official source response could not be confirmed",
+                  "Antwoord van de officiële bron kon niet worden bevestigd",
+                )
+              : say(
+                  "Official source temporarily unavailable",
+                  "Officiële bron tijdelijk niet beschikbaar",
+                )}
           </h2>
           <p>
             {preview.property.status === "INVALID_SOURCE_RESPONSE"
-              ? "The official register returned information we could not validate. Your"
-              : "We couldn't reach the official property register right now. Your"}{" "}
-            address has not been marked as invalid.
+              ? say(
+                  "The official register returned information we could not validate. Your",
+                  "Het officiële register leverde informatie die we niet konden valideren. Je",
+                )
+              : say(
+                  "We couldn't reach the official property register right now. Your",
+                  "We konden het officiële register niet bereiken. Je",
+                )}{" "}
+            {say(
+              "address has not been marked as invalid.",
+              "adres is niet als ongeldig gemarkeerd.",
+            )}
           </p>
           <button className="button secondary" onClick={check}>
-            Try again
+            {say("Try again", "Opnieuw proberen")}
           </button>
         </>
       ) : preview.status === "NOT_FOUND" ? (
         <>
           <h2>
-            {preview.is_demo ? "Address not in the demo" : "Property not found"}
+            {preview.is_demo
+              ? say("Address not in the demo", "Adres ontbreekt in de demo")
+              : say("Property not found", "Pand niet gevonden")}
           </h2>
           <p>
             {preview.is_demo
-              ? "This local demo contains Teststraat 42 and Teststraat 42 bus 1 in Gent. No lookup of real properties was made."
-              : "No matching official address was returned. Check the spelling or try a more complete address."}
+              ? say(
+                  "This local demo contains Teststraat 42 and Teststraat 42 bus 1 in Gent. No lookup of real properties was made.",
+                  "Deze lokale demo bevat Teststraat 42 en Teststraat 42 bus 1 in Gent. Er zijn geen echte panden opgezocht.",
+                )
+              : say(
+                  "No matching official address was returned. Check the spelling or try a more complete address.",
+                  "Geen overeenkomend officieel adres gevonden. Controleer de spelling of geef een vollediger adres op.",
+                )}
           </p>
         </>
       ) : preview.status === "NEEDS_SELECTION" ? (
         <>
-          <h2>Choose the right property</h2>
+          <h2>{say("Choose the right property", "Kies het juiste pand")}</h2>
           <p>
-            We found more than one address or private unit. Select the one you
-            are reviewing.
+            {say(
+              "We found more than one address or private unit. Select the one you are reviewing.",
+              "Er zijn meerdere adressen of privatieve eenheden gevonden. Kies wat je onderzoekt.",
+            )}
           </p>
           <fieldset>
-            <legend className="sr-only">Property selection</legend>
+            <legend className="sr-only">
+              {say("Property selection", "Pandselectie")}
+            </legend>
             {preview.choices.map((c) => (
               <label className="choice" key={c.address_id + ":" + c.unit_id}>
                 <input
@@ -381,7 +555,10 @@ export function PreviewCard({
           </fieldset>
           {preview.truncated && (
             <p>
-              More results exist. Refine the address if yours is not listed.
+              {say(
+                "More results exist. Refine the address if yours is not listed.",
+                "Er zijn meer resultaten. Verfijn het adres als het jouwe er niet bij staat.",
+              )}
             </p>
           )}
           <button
@@ -389,7 +566,7 @@ export function PreviewCard({
             disabled={!selection.selected_address_object_id || busy}
             onClick={check}
           >
-            Continue <ArrowRight size={16} />
+            {say("Continue", "Doorgaan")} <ArrowRight size={16} />
           </button>
         </>
       ) : (
@@ -398,8 +575,10 @@ export function PreviewCard({
           <h2>{preview.property.address}</h2>
           <PropertyFacts property={preview.property} />
           <p className="muted">
-            Heritage has not been checked in this preview. Public information
-            can be refreshed in your dossier.
+            {say(
+              "Heritage has not been checked in this preview. Public information can be refreshed in your dossier.",
+              "Erfgoed is in deze voorvertoning niet gecontroleerd. Vernieuw de openbare gegevens in je dossier.",
+            )}
           </p>
           <button className="button" disabled={busy} onClick={create}>
             {actionLabel} <ArrowRight size={16} />

@@ -1,3 +1,4 @@
+import { say as ui } from "../language";
 import { Citations, Empty, PageIntro } from "../components";
 import { Exposure } from "./CoOwnership";
 import type { DossierSnapshotResponse as Dossier } from "../contracts";
@@ -7,8 +8,14 @@ export function Evidence({ data }: { data: Dossier }) {
   return (
     <>
       <PageIntro
-        title="Follow the facts to their source"
-        description="Source observations from official records, uploaded documents and explicit derivations. Printed values alone do not confirm a fact about this property. Historical details remain in your private export."
+        title={ui(
+          "Follow the facts to their source",
+          "Volg de feiten tot aan de bron",
+        )}
+        description={ui(
+          "Source observations from official records, uploaded documents and explicit derivations. Printed values alone do not confirm a fact about this property. Historical details remain in your private export.",
+          "Gegevens uit officiële registers en geüploade documenten, met expliciete afleidingen. Afgedrukte waarden alleen bevestigen geen feit over dit pand. Historische gegevens blijven beschikbaar in je privé-export.",
+        )}
       />
       {(["OFFICIAL", "DOCUMENTED", "INFERRED", "UNVERIFIED"] as const).map(
         (authority) => {
@@ -17,12 +24,12 @@ export function Evidence({ data }: { data: Dossier }) {
             <section className="panel" key={authority}>
               <h2>
                 {authority === "OFFICIAL"
-                  ? "Official records"
+                  ? ui("Official records", "Officiële registers")
                   : authority === "DOCUMENTED"
-                    ? "From documents"
+                    ? ui("From documents", "Uit documenten")
                     : authority === "INFERRED"
-                      ? "Derived / inferred"
-                      : "Unverified information"}
+                      ? ui("Derived / inferred", "Afgeleid")
+                      : ui("Unverified information", "Onbevestigde informatie")}
               </h2>
               {rows.map((e) => (
                 <div className="evidence-row" key={e.id}>
@@ -39,10 +46,19 @@ export function Evidence({ data }: { data: Dossier }) {
                       return (
                         <p className="small" key={s.document_id}>
                           {association === "MATCHED"
-                            ? "Printed in a matching document"
-                            : "Document only · " +
+                            ? ui(
+                                "Printed in a matching document",
+                                "Afgedrukt in een gekoppeld document",
+                              )
+                            : ui(
+                                "Document only · ",
+                                "Alleen in het document · ",
+                              ) +
                               associationLabel(association) +
-                              " · Not confirmed for this property"}
+                              ui(
+                                " · Not confirmed for this property",
+                                " · Niet bevestigd voor dit pand",
+                              )}
                         </p>
                       );
                     })}
@@ -51,7 +67,9 @@ export function Evidence({ data }: { data: Dossier }) {
                     <EvidenceSourceDetails evidence={e} />
                   </div>
                   <span className="small muted">
-                    {e.effective_date ? "Source date" : "Recorded"}{" "}
+                    {e.effective_date
+                      ? ui("Source date", "Brondatum")
+                      : ui("Recorded", "Vastgelegd")}{" "}
                     {date(e.effective_date ?? e.date)}
                   </span>
                 </div>
@@ -62,14 +80,19 @@ export function Evidence({ data }: { data: Dossier }) {
       )}
       {data.co_ownership?.financial_exposure_estimates.length ? (
         <section>
-          <h2>Derived / inferred calculations</h2>
+          <h2>
+            {ui("Derived / inferred calculations", "Afgeleide berekeningen")}
+          </h2>
           <Exposure co={data.co_ownership} data={data} />
         </section>
       ) : null}
       {!data.evidence.length && (
         <Empty
-          title="No source facts yet"
-          text="Resolve a property or add readable documents to begin building the evidence trail."
+          title={ui("No source facts yet", "Nog geen brongegevens")}
+          text={ui(
+            "Resolve a property or add readable documents to begin building the evidence trail.",
+            "Bevestig een pand of voeg leesbare documenten toe om de bronnen te verzamelen.",
+          )}
         />
       )}
     </>

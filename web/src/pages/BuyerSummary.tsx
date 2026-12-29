@@ -2,8 +2,7 @@ import type { DossierSnapshotResponse as Dossier } from "../contracts";
 import { importantFindings } from "../print-presentation";
 import { observations, parcelNote } from "../document-review";
 
-export function BuyerSummary({ data, nl }: { data: Dossier; nl: boolean }) {
-  const say = (en: string, dutch: string) => (nl ? dutch : en);
+export function summary(data: Dossier, nl: boolean) {
   const documents = data.documents.filter(
     (d) => d.can_view && d.status === "ANALYZED",
   );
@@ -17,6 +16,25 @@ export function BuyerSummary({ data, nl }: { data: Dossier; nl: boolean }) {
     );
   const selected = facts.slice(0, 4);
   const matters = importantFindings(data);
+  const priority = (id: string) => matters.findIndex((f) => f.id === id);
+  const priorityOf = (ids: string[]) =>
+    Math.min(...ids.map(priority).filter((i) => i >= 0), matters.length);
+  const actions = [...data.questions].sort(
+    (a, b) =>
+      priorityOf(a.finding_ids) - priorityOf(b.finding_ids) ||
+      (a.key < b.key ? -1 : a.key > b.key ? 1 : 0),
+  );
+  const first = actions.slice(0, 3);
+
+  const flood = documents.find(
+    (d) => d.kind === "FLOOD_REPORT" && d.association !== "MATCHED",
+  );
+  return { selected, matters, first, flood };
+}
+export function BuyerSummary({ data, nl }: { data: Dossier; nl: boolean }) {
+  const { selected, matters, first, flood } = summary(data, nl);
+  const property = data.property;
+  const say = (en: string, dutch: string) => (nl ? dutch : en);
   const alreadyShown = (code: string, ids: (string | null)[]) =>
     selected.some(
       ({ doc, pages }) =>
@@ -27,19 +45,6 @@ export function BuyerSummary({ data, nl }: { data: Dossier; nl: boolean }) {
           (code === "BE_ELECTRICAL_NEGATIVE_SALE" &&
             doc.kind === "ELECTRICAL_INSPECTION")),
     );
-  const priority = (id: string) => matters.findIndex((f) => f.id === id);
-  const priorityOf = (ids: string[]) =>
-    Math.min(...ids.map(priority).filter((i) => i >= 0), matters.length);
-  const actions = [...data.questions].sort(
-    (a, b) =>
-      priorityOf(a.finding_ids) - priorityOf(b.finding_ids) ||
-      (a.key < b.key ? -1 : a.key > b.key ? 1 : 0),
-  );
-  const first = actions.slice(0, 3);
-  const property = data.property;
-  const flood = documents.find(
-    (d) => d.kind === "FLOOD_REPORT" && d.association !== "MATCHED",
-  );
   return (
     <section className="buyer-summary">
       <h2>{say("Buyer summary", "Overzicht voor de koper")}</h2>

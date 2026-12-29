@@ -1,3 +1,4 @@
+import { say } from "./language";
 import type {
   CitationResponse,
   DossierSnapshotResponse as Dossier,
@@ -46,7 +47,9 @@ export function missingInformation(data: Dossier) {
           (component.status !== "MISSING"
             ? ` (${label(component.status).toLowerCase()})`
             : "") +
-          (gaps ? ` · missing coverage ${gaps}` : ""),
+          (gaps
+            ? say(" · missing coverage ", " · ontbrekende periode ") + gaps
+            : ""),
       });
     }
   return rows;

@@ -1,3 +1,6 @@
+import { dutchName } from "./dutch";
+import { language } from "./language";
+import { say as ui } from "./language";
 import { Link } from "react-router-dom";
 import { ArrowUpRight, FileText } from "lucide-react";
 import type {
@@ -36,7 +39,7 @@ function DocumentReference({
 function SourceLink({
   source,
   wid,
-  nl = false,
+  nl = language() === "nl",
 }: {
   source: CitationResponse;
   wid: string;
@@ -47,18 +50,18 @@ function SourceLink({
     <DocumentReference
       to={`/workspaces/${wid}/documents/${source.document_id}?page=${source.page ?? 1}`}
       text={
-        source.label +
+        (nl ? dutchName(source.label) : source.label) +
         (source.page ? ` · ${nl ? "pagina" : "page"} ${source.page}` : "")
       }
       icon
     />
   ) : href ? (
     <a href={href} target="_blank" rel="noreferrer">
-      {source.label}
+      {ui(source.label, dutchName(source.label))}
       <ArrowUpRight size={12} />
     </a>
   ) : (
-    <span>{source.label}</span>
+    <span>{ui(source.label, dutchName(source.label))}</span>
   );
 }
 
@@ -66,7 +69,7 @@ export function Citations({
   sources,
   wid,
   compact = false,
-  nl = false,
+  nl = language() === "nl",
 }: {
   sources: CitationResponse[];
   wid: string;
@@ -141,8 +144,13 @@ export function SourceAppendix({
   }
   return (
     <section className="source-appendix">
-      <h2>Source appendix</h2>
-      <h3>Official registers and public sources</h3>
+      <h2>{ui("Source appendix", "Bronnenbijlage")}</h2>
+      <h3>
+        {ui(
+          "Official registers and public sources",
+          "Officiële registers en openbare bronnen",
+        )}
+      </h3>
       {publicSources.length ? (
         <ul>
           {publicSources.map(({ source, key }) => {
@@ -155,20 +163,30 @@ export function SourceAppendix({
                 <SourceLink source={source} wid={data.workspace.id} />
                 {credit && (
                   <span className="source-credit">
-                    {credit.attribution_text} · Retrieved{" "}
+                    {credit.attribution_text}{" "}
+                    {ui("· Retrieved", "· Opgehaald op")}{" "}
                     {date(credit.retrieved_at)}
                     {terms && terms !== source.human_url ? (
                       <>
                         {" "}
                         ·{" "}
                         <a href={terms} target="_blank" rel="noreferrer">
-                          Reuse conditions
+                          {ui(
+                            "Reuse conditions",
+                            "Voorwaarden voor hergebruik",
+                          )}
                         </a>
                       </>
                     ) : terms ? (
-                      " · Reuse conditions on the source page"
+                      ui(
+                        " · Reuse conditions on the source page",
+                        " · Voorwaarden voor hergebruik op de bronpagina",
+                      )
                     ) : (
-                      " · Reuse reference requires review in source metadata"
+                      ui(
+                        " · Reuse reference requires review in source metadata",
+                        " · Controleer de voorwaarden voor hergebruik in de brongegevens",
+                      )
                     )}
                   </span>
                 )}
@@ -177,9 +195,14 @@ export function SourceAppendix({
           })}
         </ul>
       ) : (
-        <p>No public source references supplied.</p>
+        <p>
+          {ui(
+            "No public source references supplied.",
+            "Geen verwijzingen naar openbare bronnen opgegeven.",
+          )}
+        </p>
       )}
-      <h3>Uploaded documents</h3>
+      <h3>{ui("Uploaded documents", "Geüploade documenten")}</h3>
       {documents.size ? (
         <ul>
           {[...documents]
@@ -192,7 +215,7 @@ export function SourceAppendix({
                 />
                 {!!doc.pages.size && (
                   <span className="source-pages">
-                    Pages:{" "}
+                    {ui("Pages:", "Pagina’s:")}{" "}
                     {[...doc.pages]
                       .sort((a, b) => a - b)
                       .map((page, index) => (
@@ -200,7 +223,7 @@ export function SourceAppendix({
                           {index > 0 && ", "}
                           <DocumentReference
                             to={`/workspaces/${data.workspace.id}/documents/${id}?page=${page}`}
-                            label={`${doc.label} · page ${page}`}
+                            label={`${doc.label} · ${ui("page", "pagina")} ${page}`}
                             text={page}
                           />
                         </span>
@@ -211,9 +234,16 @@ export function SourceAppendix({
             ))}
         </ul>
       ) : (
-        <p>No uploaded documents cited.</p>
+        <p>
+          {ui(
+            "No uploaded documents cited.",
+            "Geen geüploade documenten aangehaald.",
+          )}
+        </p>
       )}
-      <h3>Rules and official guidance</h3>
+      <h3>
+        {ui("Rules and official guidance", "Regels en officiële richtlijnen")}
+      </h3>
       {rules.length ? (
         <ul>
           {rules.map(({ source, key }) => (
@@ -223,14 +253,19 @@ export function SourceAppendix({
           ))}
         </ul>
       ) : (
-        <p>No rule references supplied.</p>
+        <p>
+          {ui(
+            "No rule references supplied.",
+            "Geen verwijzingen naar regels opgegeven.",
+          )}
+        </p>
       )}
       {!!other.length && (
         <>
-          <h3>Other evidence</h3>
+          <h3>{ui("Other evidence", "Andere bronnen")}</h3>
           <ul>
             {other.map(({ source, key }) => (
-              <li key={key}>{source.label}</li>
+              <li key={key}>{ui(source.label, dutchName(source.label))}</li>
             ))}
           </ul>
         </>

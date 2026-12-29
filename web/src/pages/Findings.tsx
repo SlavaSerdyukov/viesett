@@ -1,3 +1,4 @@
+import { say as ui } from "../language";
 import { Badge, Citations, Empty, PageIntro } from "../components";
 import type {
   FindingResponse,
@@ -6,19 +7,34 @@ import type {
 import { date } from "../copy";
 import { importantFindings } from "../print-presentation";
 
-const categories: Record<FindingResponse["category"], string> = {
-  DOCUMENTED_ISSUE: "Documented issue",
-  MISSING_INFORMATION: "Missing information",
-  NEEDS_CONFIRMATION: "Needs confirmation",
-  CONFLICTING_INFORMATION: "Conflicting information",
-};
+const categories = (): Record<FindingResponse["category"], string> => ({
+  DOCUMENTED_ISSUE: ui("Documented issue", "Gedocumenteerd probleem"),
+  MISSING_INFORMATION: ui("Missing information", "Ontbrekende informatie"),
+  NEEDS_CONFIRMATION: ui("Needs confirmation", "Bevestiging nodig"),
+  CONFLICTING_INFORMATION: ui(
+    "Conflicting information",
+    "Tegenstrijdige informatie",
+  ),
+});
 
-const currentness = {
-  CURRENT_AS_PRINTED: "Within the printed validity period",
-  HISTORICAL: "Printed validity expired",
-  FUTURE_DATED: "Printed issue date needs review",
-  VALIDITY_UNVERIFIED: "Current validity unverified",
-};
+const currentness = () => ({
+  CURRENT_AS_PRINTED: ui(
+    "Within the printed validity period",
+    "Binnen de vermelde geldigheidsduur",
+  ),
+  HISTORICAL: ui(
+    "Printed validity expired",
+    "Vermelde geldigheidsduur verstreken",
+  ),
+  FUTURE_DATED: ui(
+    "Printed issue date needs review",
+    "Controleer de afgedrukte afgiftedatum",
+  ),
+  VALIDITY_UNVERIFIED: ui(
+    "Current validity unverified",
+    "Huidige geldigheid onbevestigd",
+  ),
+});
 
 export function ObservationDetails({
   observation,
@@ -28,10 +44,12 @@ export function ObservationDetails({
   if (!observation) return null;
   return (
     <p className="small">
-      {observation.scope} · {currentness[observation.currentness]}
-      {observation.issue_date && ` · Dated ${date(observation.issue_date)}`}
+      {observation.scope} · {currentness()[observation.currentness]}
+      {observation.issue_date &&
+        ui(" · Dated ", " · Gedateerd op ") + date(observation.issue_date)}
       {observation.valid_until &&
-        ` · Printed validity until ${date(observation.valid_until)}`}
+        ui(" · Printed validity until ", " · Vermelde geldigheid tot ") +
+          date(observation.valid_until)}
     </p>
   );
 }
@@ -47,23 +65,32 @@ export function FindingCard({
     <article className="panel finding-card" id={`finding-${finding.id}`}>
       <div className="finding-top">
         <Badge status={finding.severity} />
-        <span className="small muted">
-          {categories[finding.category] ?? finding.group}
-        </span>
+        {!(
+          finding.category === "MISSING_INFORMATION" &&
+          finding.severity === "BLOCKING_DATA_GAP"
+        ) && (
+          <span className="small muted">
+            {categories()[finding.category] ?? finding.group}
+          </span>
+        )}
       </div>
       <h3>{finding.title}</h3>
       <p>{finding.explanation}</p>
       <ObservationDetails observation={finding.observation} />
       <div className="clarify">
-        <strong>What to clarify next</strong>
+        <strong>
+          {ui("What to clarify next", "Wat je nu kunt verduidelijken")}
+        </strong>
         <p>{finding.next_step}</p>
       </div>
       <details>
-        <summary>Sources &amp; check details</summary>
+        <summary>
+          {ui("Sources & check details", "Bronnen en details van de controle")}
+        </summary>
         <Citations sources={finding.sources} wid={wid} />
         <p className="small muted technical-check">
-          Check {finding.code} · version{" "}
-          {finding.rule_version ?? "not supplied"}
+          {ui("Check", "Controle")} {finding.code} {ui("· version", "· versie")}{" "}
+          {finding.rule_version ?? ui("not supplied", "niet opgegeven")}
         </p>
       </details>
     </article>
@@ -79,8 +106,11 @@ export function Findings({ data }: { data: Dossier }) {
   return (
     <>
       <PageIntro
-        title="What needs a closer look"
-        description="Open points from the available information, with sources and practical next steps."
+        title={ui("What needs a closer look", "Wat meer aandacht vraagt")}
+        description={ui(
+          "Open points from the available information, with sources and practical next steps.",
+          "Open punten volgens de beschikbare informatie, met bronnen en praktische vervolgstappen.",
+        )}
       />
       {groups.length ? (
         groups.map((g) => (
@@ -95,8 +125,11 @@ export function Findings({ data }: { data: Dossier }) {
         ))
       ) : (
         <Empty
-          title="No current findings"
-          text="No current findings from the information analyzed so far. This does not guarantee that the property has no issues."
+          title={ui("No current findings", "Geen actuele bevindingen")}
+          text={ui(
+            "No current findings from the information analyzed so far. This does not guarantee that the property has no issues.",
+            "Geen actuele bevindingen op basis van de onderzochte informatie. Dit garandeert niet dat het pand vrij is van problemen.",
+          )}
         />
       )}
     </>

@@ -1,3 +1,4 @@
+import { say as ui } from "./language";
 import { useRef, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { api } from "./api";
@@ -9,19 +10,33 @@ import type {
   MissingContextQuestion,
 } from "./contracts";
 
-const intents: Record<string, string> = {
-  PURCHASE: "Considering a purchase",
-  OTHER: "Another situation",
-  NOT_SURE: "Not sure",
-};
+const intents = (): Record<string, string> => ({
+  PURCHASE: ui("Considering a purchase", "Ik overweeg een aankoop"),
+  OTHER: ui("Another situation", "Andere situatie"),
+  NOT_SURE: ui("Not sure", "Ik weet het niet"),
+});
 
 export function contextSummary(answer: ContextAnswerResponse) {
   if (answer.code === "KNOWN_DEED_DATE")
-    return `Buyer-provided deed date: ${date(answer.value)}. Confirm any provisional timeline against the deed or with the notary. The answer does not establish an obligation or who pays.`;
+    return ui(
+      `Buyer-provided deed date: ${date(answer.value)}. Confirm any provisional timeline against the deed or with the notary. The answer does not establish an obligation or who pays.`,
+      `Aktedatum volgens de koper: ${date(answer.value)}. Controleer de voorlopige termijn aan de hand van de akte of bij de notaris. Het antwoord bepaalt geen verplichting of betalingsplicht.`,
+    );
   const review = answer.review_needed
-    ? " The recorded transaction information differs from the answer. Ask your notary to confirm which checks apply."
-    : " Any applicability suggested by this answer needs confirmation.";
-  return `Buyer-provided purchase context: ${intents[answer.value]}.${review}`;
+    ? ui(
+        " The recorded transaction information differs from the answer. Ask your notary to confirm which checks apply.",
+        " De vastgelegde overdrachtsgegevens wijken af van het antwoord. Vraag je notaris welke controles van toepassing zijn.",
+      )
+    : ui(
+        " Any applicability suggested by this answer needs confirmation.",
+        " De toepasselijkheid op basis van dit antwoord moet nog worden bevestigd.",
+      );
+  return (
+    ui(
+      "Buyer-provided purchase context: ",
+      "Aankoopsituatie volgens de koper: ",
+    ) + `${intents()[answer.value]}.${review}`
+  );
 }
 
 export function TransactionContext({
@@ -57,7 +72,10 @@ export function TransactionContext({
   return (
     <section className="panel context-panel" aria-busy={busy}>
       <h2 tabIndex={-1} ref={heading}>
-        One transaction detail to clarify
+        {ui(
+          "One transaction detail to clarify",
+          "Een detail over de overdracht verduidelijken",
+        )}
       </h2>
       {data.context_questions?.map((q) => {
         const input =
@@ -75,7 +93,12 @@ export function TransactionContext({
             <p className="small muted">{q.source_preference}</p>
             {q.answer_type === "DATE" ? (
               <>
-                <label htmlFor={input}>Known signed deed date</label>
+                <label htmlFor={input}>
+                  {ui(
+                    "Known signed deed date",
+                    "Bekende datum van de ondertekende akte",
+                  )}
+                </label>
                 <input
                   id={input}
                   type="date"
@@ -91,7 +114,9 @@ export function TransactionContext({
               </>
             ) : (
               <>
-                <label htmlFor={input}>Purchase context</label>
+                <label htmlFor={input}>
+                  {ui("Purchase context", "Aankoopsituatie")}
+                </label>
                 <select
                   id={input}
                   value={values[q.code] ?? ""}
@@ -101,34 +126,43 @@ export function TransactionContext({
                   required
                   disabled={busy}
                 >
-                  <option value="">Choose an answer</option>
+                  <option value="">
+                    {ui("Choose an answer", "Kies een antwoord")}
+                  </option>
                   {Object.entries(q.choices).map(([v, name]) => (
                     <option value={v} key={v}>
-                      {name}
+                      {intents()[v] ?? name}
                     </option>
                   ))}
                 </select>
               </>
             )}
             <button className="button secondary" disabled={busy}>
-              Use as unverified transaction context
+              {ui(
+                "Use as unverified transaction context",
+                "Als onbevestigde overdrachtsinformatie gebruiken",
+              )}
             </button>
             <p className="small">
-              Optional. If you do not know, leave this for your notary; the rest
-              of your dossier remains usable.
+              {ui(
+                "Optional. If you do not know, leave this for your notary; the rest of your dossier remains usable.",
+                "Optioneel. Laat dit bij twijfel over aan je notaris. De rest van je dossier blijft bruikbaar.",
+              )}
             </p>
           </form>
         );
       })}
       {data.context_answers?.map((a) => (
         <div key={a.evidence_id}>
-          <p>{contextSummary(a)} · Unverified</p>
+          <p>
+            {contextSummary(a)} {ui("· Unverified", "· Onbevestigd")}
+          </p>
           <button
             className="text-button"
             disabled={busy}
             onClick={() => void save(a.code, true)}
           >
-            Remove my answer
+            {ui("Remove my answer", "Mijn antwoord verwijderen")}
           </button>
         </div>
       ))}

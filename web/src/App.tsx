@@ -1,5 +1,6 @@
+import { useLanguage, say } from "./language";
 import { ConnectScreen } from "./ConnectScreen";
-import { useEffect, useState } from "react";
+import { lazy, Suspense, useEffect, useState } from "react";
 import { Link, Route, Routes, useNavigate } from "react-router-dom";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { X, ShieldCheck, LoaderCircle } from "lucide-react";
@@ -15,9 +16,47 @@ import { Brand, Busy, ErrorMessage, Modal, RouteFocus } from "./components";
 import type { PolicyOut } from "./contracts";
 import { Start } from "./pages/Start";
 import { PdfViewer } from "./pages/PdfViewer";
-import { DossierPage } from "./pages/Dossier";
+
+// Load private routes only after connection. Provide a recovery path if an asset
+// is no longer available, without replaying the previous creation or upload.
+const DossierPage = lazy(async () => {
+  try {
+    const { DossierPage } = await import("./pages/Dossier");
+    return { default: DossierPage };
+  } catch {
+    return { default: WorkspaceLoadError };
+  }
+});
+export function WorkspaceLoadError() {
+  return (
+    <main className="start" id="main">
+      <Brand />
+      <h1>
+        {say(
+          "Couldn’t load the dossier view",
+          "De dossierweergave kon niet worden geladen",
+        )}
+      </h1>
+      <p role="alert">
+        {say(
+          "Check your connection, then reload this page. Check your documents before retrying an upload.",
+          "Controleer je verbinding en herlaad de pagina. Controleer je documenten voordat je opnieuw uploadt.",
+        )}
+      </p>
+      <button className="button" onClick={() => window.location.reload()}>
+        {say("Reload page", "Pagina herladen")}
+      </button>{" "}
+      <Link to="/#dossiers">{say("My dossiers", "Mijn dossiers")}</Link>
+    </main>
+  );
+}
 
 export function App() {
+  const language = useLanguage();
+  useEffect(() => {
+    document.documentElement.lang = language;
+  }, [language]);
+  const [reopening, setReopening] = useState(false);
   const [sessionChecked, setSessionChecked] = useState(false);
   const [connected, setConnected] = useState(false),
     [pending, setPending] = useState<(() => Promise<void>) | null>(null);
@@ -124,11 +163,12 @@ export function App() {
     working: busy,
     connect,
     disconnect,
-    request: (action) => {
+    request: (action, existingOnly = false) => {
       if (busy) return;
       if (connected) void run(action);
       else {
         setError(null);
+        setReopening(existingOnly);
         setPending(() => action);
       }
     },
@@ -144,22 +184,44 @@ export function App() {
     <AccessContext.Provider value={access}>
       <RouteFocus />
       <a className="skip" href="#main">
-        Skip to content
+        {say("Skip to content", "Ga naar de inhoud")}
       </a>
       {config.data?.demo && (
         <div className="demo-banner">
-          <ShieldCheck size={14} /> Demo data · Fictional property and documents
-          · No live register
+          <ShieldCheck size={14} />{" "}
+          {say(
+            "Demo data · Fictional property and documents · No live register",
+            "Demogegevens · Fictief pand en fictieve documenten · Geen live register",
+          )}
         </div>
       )}
-      {config.isPending ||
-      (config.data?.browser_sessions && !sessionChecked) ? (
+      {config.isError && !config.data ? (
+        <main className="start" id="main">
+          <Brand />
+          <h1>
+            {say("We couldn’t open Viesett", "Viesett kon niet worden geopend")}
+          </h1>
+          <p role="alert">
+            {say(
+              "Check your connection and try again.",
+              "Controleer je verbinding en probeer opnieuw.",
+            )}
+          </p>
+          <button className="button" onClick={() => void config.refetch()}>
+            {say("Try again", "Opnieuw proberen")}
+          </button>
+        </main>
+      ) : config.isPending ||
+        (config.data?.browser_sessions && !sessionChecked) ? (
         <main id="main" className="start">
           <Brand />
           <Busy>
             {config.isPending
-              ? "Opening Viesett…"
-              : "Restoring your private session…"}
+              ? say("Opening Viesett…", "Viesett openen…")
+              : say(
+                  "Restoring your private session…",
+                  "Je privésessie herstellen…",
+                )}
           </Busy>
         </main>
       ) : (
@@ -181,9 +243,17 @@ export function App() {
             path="/workspaces/:id/:section?"
             element={
               connected ? (
-                <DossierPage
-                  maxBytes={config.data?.max_upload_bytes ?? 10 * 1024 * 1024}
-                />
+                <Suspense
+                  fallback={
+                    <main className="start" id="main">
+                      <Busy />
+                    </main>
+                  }
+                >
+                  <DossierPage
+                    maxBytes={config.data?.max_upload_bytes ?? 10 * 1024 * 1024}
+                  />
+                </Suspense>
               ) : (
                 <ConnectScreen />
               )
@@ -194,8 +264,10 @@ export function App() {
             element={
               <main id="main" className="start">
                 <Brand />
-                <h1>Page not found.</h1>
-                <Link to="/">Return to Viesett</Link>
+                <h1>{say("Page not found.", "Pagina niet gevonden.")}</h1>
+                <Link to="/">
+                  {say("Return to Viesett", "Terug naar Viesett")}
+                </Link>
               </main>
             }
           />
@@ -207,7 +279,7 @@ export function App() {
           <button
             className="icon-button"
             onClick={() => setError(null)}
-            aria-label="Dismiss message"
+            aria-label={say("Dismiss message", "Melding sluiten")}
           >
             <X size={16} />
           </button>
@@ -215,27 +287,46 @@ export function App() {
       )}
       {busy && (
         <div className="activity" role="status">
-          <LoaderCircle size={15} className="spin" /> Updating your private
-          dossier…
+          <LoaderCircle size={15} className="spin" />{" "}
+          {say("Updating your private dossier…", "Je privédossier bijwerken…")}
         </div>
       )}
       {pending && (
         <Modal
-          title="Open your private workspace"
-          close={() => setPending(null)}
+          title={
+            reopening
+              ? say("Reopen your dossiers", "Je dossiers opnieuw openen")
+              : say("Open your private workspace", "Je privéomgeving openen")
+          }
+          close={() => {
+            setPending(null);
+            setTokenInput("");
+            setError(null);
+          }}
         >
           <p>
-            {config.data?.browser_sessions
-              ? "Enter your operator-provided private access token. It is exchanged for a short-lived HttpOnly browser session; reloads keep your dossier open."
-              : "Connect with your evaluation access token. It stays in this page's memory and is forgotten when you reload or disconnect."}
+            {say(
+              "Use the access token for your existing account. A new account cannot open your previous dossiers.",
+              "Gebruik het toegangstoken van je bestaande account. Een nieuw account geeft geen toegang tot je eerdere dossiers.",
+            )}
           </p>
+          {reopening && (
+            <p className="small">
+              {say(
+                "Lost or expired token? Ask the operator to restore access to your existing account.",
+                "Token kwijt of verlopen? Vraag de beheerder om toegang tot je bestaande account te herstellen.",
+              )}
+            </p>
+          )}
           <form
             onSubmit={(e) => {
               e.preventDefault();
-              void run(() => completeConnection(tokenInput));
+              if (!busy) void run(() => completeConnection(tokenInput));
             }}
           >
-            <label htmlFor="access-token">Access token</label>
+            <label htmlFor="access-token">
+              {say("Access token", "Toegangstoken")}
+            </label>
             <input
               id="access-token"
               type="password"
@@ -245,18 +336,21 @@ export function App() {
               required
               minLength={40}
             />
-            <button className="button" type="submit">
-              Connect
+            <button className="button" type="submit" disabled={busy}>
+              {say("Connect", "Verbinden")}
             </button>
           </form>
-          {config.data?.development_session && (
+          {!reopening && config.data?.development_session && (
             <>
-              <div className="divider">Local development access</div>
-              <p className="muted">
-                {config.data?.browser_sessions
-                  ? "Creates new fictional evaluation access. Your browser session survives reload until it expires or you disconnect."
-                  : "Creates a new, one-hour evaluation session. To reopen an existing dossier after a reload, use its original access token."}
-              </p>
+              <div className="new-access">
+                <h3>{say("First time here?", "Voor het eerst hier?")}</h3>
+                <p>
+                  {say(
+                    "Start a separate, temporary account. Ask the operator about continued access before adding personal documents.",
+                    "Start een apart, tijdelijk account. Vraag de beheerder hoe je toegang behoudt voordat je persoonlijke documenten toevoegt.",
+                  )}
+                </p>
+              </div>
               <button
                 className="button secondary"
                 disabled={busy}
@@ -266,7 +360,7 @@ export function App() {
                   )
                 }
               >
-                Start private evaluation
+                {say("Start private evaluation", "Privéonderzoek starten")}
               </button>
             </>
           )}
@@ -275,16 +369,20 @@ export function App() {
       )}
       {policies && (
         <Modal
-          title="Before adding documents"
+          title={say(
+            "Before adding documents",
+            "Voordat je documenten toevoegt",
+          )}
           close={() => {
             setPolicies(null);
             setAfterPolicy(null);
           }}
         >
           <p>
-            Upload only property documents you are entitled to provide. Avoid
-            personal identity documents, private banking, health information and
-            unrelated correspondence.
+            {say(
+              "Upload only property documents you are entitled to provide. Avoid personal identity documents, private banking, health information and unrelated correspondence.",
+              "Upload alleen vastgoeddocumenten die je mag delen. Vermijd identiteitsbewijzen, persoonlijke bankgegevens, medische informatie en correspondentie die hier los van staat.",
+            )}
           </p>
           {policies
             .filter((p) =>
@@ -294,10 +392,13 @@ export function App() {
               <details key={p.id}>
                 <summary>
                   {p.policy_type === "PRIVACY_NOTICE"
-                    ? "Privacy notice"
-                    : "Upload attestation"}{" "}
+                    ? say("Privacy notice", "Privacyverklaring")
+                    : say("Upload attestation", "Verklaring bij upload")}{" "}
                   · {p.version}
                 </summary>
+                {language === "nl" && (
+                  <p className="small">Oorspronkelijke beleidstekst</p>
+                )}
                 <p className="policy-text">{p.text}</p>
               </details>
             ))}
@@ -307,8 +408,10 @@ export function App() {
               checked={accepted}
               onChange={(e) => setAccepted(e.target.checked)}
             />
-            I confirm the upload attestation and have read the privacy notice.
-            This does not provide consent on behalf of other people.
+            {say(
+              "I confirm the upload attestation and have read the privacy notice. This does not provide consent on behalf of other people.",
+              "Ik bevestig de uploadverklaring en heb de privacyverklaring gelezen. Hiermee geef ik geen toestemming namens anderen.",
+            )}
           </label>
           <button
             className="button"
@@ -327,7 +430,7 @@ export function App() {
               })
             }
           >
-            Continue
+            {say("Continue", "Doorgaan")}
           </button>
         </Modal>
       )}

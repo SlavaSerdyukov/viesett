@@ -1,0 +1,23 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 360 174" fill="none" stroke="#537366" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
+ <defs>
+  <g id="window"><path fill="#f9faf5" d="M0 0h14v22H0z"/><path d="M7 1v21M1 7h12M-2 23h18"/></g>
+  <g id="oak"><path fill="#dbe5d2" d="M0 0c-12 0-19-9-13-19-2-8 3-13 6-14 3-17 15-14 16 1 5 4 6 8 4 14C19-8 12 0 0 0Z"/><path d="M0 12v-38m0 16 6-7m-6 3-4-6"/></g>
+  <path id="door" fill="#809886" d="M0 0v-29a9 9 0 0 1 18 0V0Z"/>
+ </defs>
+ <circle cx="274" cy="50" r="32" fill="#e7d8ac" stroke="none"/>
+ <path stroke="#92a693" d="M58 54h37m-30-6h15m183-17h49m-9 5h18M11 92h34m211-15h83"/>
+ <path d="m88 25 6 4 6-4m-30 9 5 3 5-3m156 10 5 3 5-3"/>
+ <path fill="#edf1e8" d="M59 150V91l28-28h65v87zm154 0V89l36-33 42 36v58z"/>
+ <path fill="#bacbb6" d="M53 93 86 60h63v33zm154-4 42-36h22l25 36z"/>
+ <path d="M59 97h70m91-4h70m-23-40v-9h9v16M80 66v-16h-9v26"/>
+ <use href="#window" x="72" y="106"/><use href="#window" x="98" y="106"/><use href="#window" x="237" y="103"/><use href="#window" x="264" y="103"/>
+ <path fill="#fcfcf7" d="M120 150V71h8V58h10V46h10V34h10V22h10V10h17v12h10v12h10v12h10v12h10v13h8v79z"/>
+ <path fill="#d1dec9" d="M120 150V71h8V58h10V46h10V34h10V22h10V10h17v12h-9v12h-10v12h-10v12h-10v13h-9v79z" stroke="none"/>
+ <path d="M119 74h115m-115 35h115m-101 39h87m-46-86V49a4 4 0 0 1 8 0v13zm-3 1h14M165 9h23"/>
+ <use href="#window" x="137" y="80"/><use href="#window" x="170" y="80"/><use href="#window" x="203" y="80"/>
+ <use href="#window" x="137" y="118"/><use href="#window" x="203" y="118"/><use href="#door" x="168" y="149"/>
+ <path d="M169 122h16m-4 14v2m-18 10h28m-31 4h35M121 85h6m-2 5h7m87-8h8m-5 5h7M197 52h6m-10 5h6M90 140h7m0-4h6"/>
+ <use href="#oak" x="54" y="100" transform="translate(-22 -10) scale(1.45)"/><use href="#oak" x="296" y="138"/><use href="#oak" x="250" y="107" transform="translate(0 -5) scale(1.3)"/>
+ <path fill="#d1dec9" d="M67 150c2-9 7-11 13-9 4-9 16-6 17 2 6-2 11 2 11 7zm179 0c2-10 7-9 12-9 4-10 14-9 18 1 6-2 10 1 12 8z"/>
+ <path d="M17 151h326m-232 7h40m49 0h69m-133 6h73m-136-6h13"/>
+</svg>

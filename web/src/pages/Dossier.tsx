@@ -1,4 +1,7 @@
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { dutchDossier } from "../dutch";
+import { useLanguage, selectLanguage, say } from "../language";
+import { LanguageSwitch } from "../LanguageSwitch";
+import { useMemo, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Link, NavLink, useLocation, useParams } from "react-router-dom";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
@@ -33,16 +36,17 @@ import { PrintDossier } from "./Print";
 import { NotaryHandoff } from "./Notary";
 import { activeDocumentJob, processingInterval } from "../polling";
 import { DeleteDossier } from "../DeleteDossier";
-const sections = [
-  ["overview", "Overview", House],
-  ["journey", "Purchase Journey", Route],
-  ["assistant", "Assistant", MessagesSquare],
-  ["documents", "Documents", FileText],
-  ["findings", "Findings", ListChecks],
-  ["co-ownership", "Co-ownership", Layers],
-  ["questions", "Questions", MessageSquare],
-  ["evidence", "Evidence", ShieldCheck],
-] as const;
+const sections = () =>
+  [
+    ["overview", say("Overview", "Overzicht"), House],
+    ["journey", say("Purchase Journey", "Aankooptraject"), Route],
+    ["assistant", say("Assistant", "Assistent"), MessagesSquare],
+    ["documents", say("Documents", "Documenten"), FileText],
+    ["findings", say("Findings", "Bevindingen"), ListChecks],
+    ["co-ownership", say("Co-ownership", "Mede-eigendom"), Layers],
+    ["questions", say("Questions", "Vragen"), MessageSquare],
+    ["evidence", say("Evidence", "Bronnen"), ShieldCheck],
+  ] as const;
 
 export function DossierPage({ maxBytes }: { maxBytes: number }) {
   const { id = "", section = "overview" } = useParams(),
@@ -50,19 +54,17 @@ export function DossierPage({ maxBytes }: { maxBytes: number }) {
     client = useQueryClient(),
     access = useAccess();
   const failures = useRef(0);
-  const [assistantLanguage, setAssistantLanguage] = useState(
-    navigator.language.startsWith("nl") ? "nl" : "en",
-  );
+  const locale = useLanguage();
   const observation = useRef({ id, started: 0 });
   const q = useQuery({
     queryKey: ["dossier", id],
-    queryFn: async () => {
+    queryFn: async ({ signal }) => {
       try {
-        const result = await api.dossier(id);
+        const result = await api.dossier(id, signal);
         failures.current = 0;
         return result;
       } catch (e) {
-        failures.current += 1;
+        if (!signal.aborted) failures.current += 1;
         throw e;
       }
     },
@@ -133,13 +135,20 @@ export function DossierPage({ maxBytes }: { maxBytes: number }) {
     setRefreshing(true);
     setError(null);
     try {
-      client.setQueryData(["dossier", id], await api.refresh(id));
+      const refreshed = await api.refresh(id);
+      await client.cancelQueries({ queryKey: ["dossier", id] });
+      if (client.getQueryState(["dossier", id]))
+        client.setQueryData(["dossier", id], refreshed);
     } catch (e) {
       setError(e);
     } finally {
       setRefreshing(false);
     }
   }
+  const data = useMemo(
+    () => (locale === "nl" && q.data ? dutchDossier(q.data) : q.data),
+    [locale, q.data],
+  );
   if (q.isPending)
     return (
       <main id="main" className="start">
@@ -147,37 +156,35 @@ export function DossierPage({ maxBytes }: { maxBytes: number }) {
         <Busy />
       </main>
     );
-  if (!q.data)
+  if (!data)
     return (
       <main id="main" className="start">
         <Brand />
-        <h1>Dossier unavailable</h1>
+        <h1>{say("Dossier unavailable", "Dossier niet beschikbaar")}</h1>
         <ErrorMessage error={q.error} />
         <button className="button secondary" onClick={() => void q.refetch()}>
-          Try again
+          {say("Try again", "Opnieuw proberen")}
         </button>
-        <Link to="/">Return to start</Link>
+        <Link to="/">{say("Return to start", "Terug naar start")}</Link>
       </main>
     );
-  const data = q.data;
+
   if (section === "print")
-    return <PrintDossier data={data} nl={assistantLanguage === "nl"} />;
+    return <PrintDossier data={data} nl={locale === "nl"} />;
   if (section === "notary")
-    return <NotaryHandoff data={data} nl={assistantLanguage === "nl"} />;
+    return <NotaryHandoff data={data} nl={locale === "nl"} />;
   return (
     <div className="app-shell">
       <aside className="sidebar">
         <Brand />
-        <div className="workspace-caption">BUYER DOSSIER</div>
-        <nav aria-label="Dossier sections">
-          {sections.map(([path, title, Icon]) => (
+        <div className="workspace-caption">
+          {say("BUYER DOSSIER", "KOOPDOSSIER")}
+        </div>
+        <nav aria-label={say("Dossier sections", "Dossieronderdelen")}>
+          {sections().map(([path, title, Icon]) => (
             <NavLink key={path} to={`/workspaces/${id}/${path}`}>
               <Icon size={18} />
-              {path === "journey" && assistantLanguage === "nl"
-                ? "Aankooptraject"
-                : path === "assistant" && assistantLanguage === "nl"
-                  ? "Assistent"
-                  : title}
+              {title}
               {path === "findings" && data.findings.length > 0 && (
                 <span className="nav-count">{data.findings.length}</span>
               )}
@@ -185,41 +192,53 @@ export function DossierPage({ maxBytes }: { maxBytes: number }) {
           ))}
         </nav>
         <div className="sidebar-bottom">
-          <span className="small muted">Your private workspace</span>
-          <Link to="/">
-            All dossiers <ArrowUpRight size={14} />
+          <span className="small muted">
+            {say("Your private workspace", "Je privéomgeving")}
+          </span>
+          <Link to="/#dossiers">
+            {say("All dossiers", "Alle dossiers")} <ArrowUpRight size={14} />
           </Link>
-          <Link to="/">Add another property</Link>
+          <Link to="/#address">
+            {say("Add another property", "Ander pand toevoegen")}
+          </Link>
           <button className="text-button muted" onClick={access.disconnect}>
-            Log out
+            {say("Log out", "Afmelden")}
           </button>
         </div>
       </aside>
       <div className="workspace-main">
         <header className="workspace-header">
           <span>
-            <span className="muted">My dossiers</span>
+            <Link to="/#dossiers">{say("My dossiers", "Mijn dossiers")}</Link>
             <ChevronRight size={13} />
-            Property review
+            <span className="crumb-name">
+              {sections().find(([key]) => key === section)?.[1]}
+            </span>
           </span>
           <Link className="text-button" to={`/workspaces/${id}/notary`}>
             <Printer size={16} />
-            Prepare for notary
+            {say("Prepare for notary", "Voor de notaris")}
           </Link>
           <Link className="text-button" to={`/workspaces/${id}/print`}>
-            Print full dossier
+            {say("Print full dossier", "Volledig dossier afdrukken")}
           </Link>
+          <LanguageSwitch />
           <button
             className="text-button mobile-logout"
             onClick={access.disconnect}
           >
-            Log out
+            {say("Log out", "Afmelden")}
           </button>
         </header>
         <main id="main" className="dossier-content">
           {q.isError && (
             <div role="status">
-              <p>Refresh is unavailable. Showing the last retrieved dossier.</p>
+              <p>
+                {say(
+                  "Refresh is unavailable. Showing the last retrieved dossier.",
+                  "Vernieuwen is niet mogelijk. Je ziet het laatst opgehaalde dossier.",
+                )}
+              </p>
               <ErrorMessage error={q.error} />
             </div>
           )}
@@ -227,13 +246,31 @@ export function DossierPage({ maxBytes }: { maxBytes: number }) {
             <div>
               <div className="eyebrow">
                 {data.is_demo
-                  ? `Demo data · Fictional buyer dossier · As of ${date(data.evaluation_date)}`
-                  : "Your property dossier"}
+                  ? say(
+                      "Demo data · Fictional buyer dossier · As of ",
+                      "Demogegevens · Fictief koopdossier · Op ",
+                    ) + date(data.evaluation_date)
+                  : say("Your property dossier", "Je vastgoeddossier")}
               </div>
-              <h1>{data.property.address ?? "Property to be resolved"}</h1>
+              <h1>
+                {data.property.address ??
+                  say("Property to be resolved", "Pand nog te bevestigen")}
+              </h1>
               <div className="property-meta">
-                <Badge status={data.property.status} />
-                <span>Updated {date(data.last_updated)}</span>
+                {data.property.stale ? (
+                  <Badge
+                    status="REVIEW"
+                    text={say(
+                      "Official information may be outdated",
+                      "Officiële gegevens zijn mogelijk verouderd",
+                    )}
+                  />
+                ) : (
+                  <Badge status={data.property.status} />
+                )}
+                <span>
+                  {say("Updated", "Bijgewerkt")} {date(data.last_updated)}
+                </span>
               </div>
             </div>
             <button
@@ -247,7 +284,9 @@ export function DossierPage({ maxBytes }: { maxBytes: number }) {
               onClick={() => void refresh()}
             >
               <RefreshCw size={15} className={refreshing ? "spin" : ""} />
-              {refreshing ? "Refreshing sources…" : "Refresh public sources"}
+              {refreshing
+                ? say("Refreshing sources…", "Bronnen vernieuwen…")
+                : say("Refresh public sources", "Openbare bronnen vernieuwen")}
             </button>
           </div>
           <ErrorMessage error={error} />
@@ -255,10 +294,12 @@ export function DossierPage({ maxBytes }: { maxBytes: number }) {
             data.property.status,
           ) && (
             <section className="panel">
-              <h2>Confirm the property</h2>
+              <h2>{say("Confirm the property", "Pand bevestigen")}</h2>
               <p>
-                The official property selection is not confirmed. Source
-                downtime does not mean your address is invalid.
+                {say(
+                  "The official property selection is not confirmed. Source downtime does not mean your address is invalid.",
+                  "De officiële selectie is niet bevestigd. Een onbereikbare bron betekent niet dat je adres ongeldig is.",
+                )}
               </p>
               <button
                 className="button secondary"
@@ -270,13 +311,13 @@ export function DossierPage({ maxBytes }: { maxBytes: number }) {
                   setConfirming(true);
                 }}
               >
-                Check this property again
+                {say("Check this property again", "Pand opnieuw controleren")}
               </button>
             </section>
           )}
           {confirming && (
             <Modal
-              title="Confirm the property"
+              title={say("Confirm the property", "Pand bevestigen")}
               close={() => setConfirming(false)}
             >
               <form
@@ -285,7 +326,9 @@ export function DossierPage({ maxBytes }: { maxBytes: number }) {
                   void checkProperty();
                 }}
               >
-                <label htmlFor="property-query">Property address</label>
+                <label htmlFor="property-query">
+                  {say("Property address", "Adres van het pand")}
+                </label>
                 <input
                   id="property-query"
                   value={selection.query}
@@ -297,11 +340,16 @@ export function DossierPage({ maxBytes }: { maxBytes: number }) {
                   }}
                 />
                 <button className="button" disabled={refreshing}>
-                  Check official address
+                  {say("Check official address", "Officieel adres controleren")}
                 </button>
               </form>
               {refreshing && (
-                <Busy>Checking official property information…</Busy>
+                <Busy>
+                  {say(
+                    "Checking official property information…",
+                    "Officiële vastgoedgegevens controleren…",
+                  )}
+                </Busy>
               )}
               {preview && (
                 <PreviewCard
@@ -310,7 +358,10 @@ export function DossierPage({ maxBytes }: { maxBytes: number }) {
                   choose={setSelection}
                   check={() => void checkProperty()}
                   create={() => void confirmProperty()}
-                  actionLabel="Confirm this selection"
+                  actionLabel={say(
+                    "Confirm this selection",
+                    "Selectie bevestigen",
+                  )}
                   busy={refreshing}
                 />
               )}
@@ -318,9 +369,10 @@ export function DossierPage({ maxBytes }: { maxBytes: number }) {
           )}
           {data.truncated && (
             <p className="notice">
-              This view is limited to 100 documents, 200 current findings and
-              500 facts. Additional sources and older details remain in your
-              private dossier; this is a limited current view.
+              {say(
+                "This view is limited to 100 documents, 200 current findings and 500 facts. Additional sources and older details remain in your private dossier; this is a limited current view.",
+                "Deze weergave bevat maximaal 100 documenten, 200 actuele bevindingen en 500 feiten. Aanvullende bronnen en oudere gegevens blijven in je privédossier.",
+              )}
             </p>
           )}
           {section === "overview" ? (
@@ -329,47 +381,59 @@ export function DossierPage({ maxBytes }: { maxBytes: number }) {
             <Journey
               key={id}
               data={data}
-              nl={assistantLanguage === "nl"}
-              onLanguage={setAssistantLanguage}
+              nl={locale === "nl"}
+              onLanguage={selectLanguage}
             />
           ) : section === "assistant" ? (
             <Assistant
               key={id}
               wid={id}
               revision={data.last_updated}
-              onLanguage={setAssistantLanguage}
+              onLanguage={selectLanguage}
             />
           ) : section === "documents" ? (
             <Documents
               key={data.workspace.id}
               data={data}
               maxBytes={maxBytes}
-              nl={assistantLanguage === "nl"}
-              onLanguage={setAssistantLanguage}
+              nl={locale === "nl"}
+              onLanguage={selectLanguage}
             />
           ) : section === "findings" ? (
             <Findings data={data} />
           ) : section === "co-ownership" ? (
             <CoOwnership co={data.co_ownership} data={data} />
           ) : section === "questions" ? (
-            <Questions data={data} nl={assistantLanguage === "nl"} />
+            <Questions data={data} nl={locale === "nl"} />
           ) : section === "evidence" ? (
             <Evidence data={data} />
           ) : (
             <>
-              <h2>Section not found</h2>
-              <Link to={`/workspaces/${id}/overview`}>Open Overview</Link>
+              <h2>{say("Section not found", "Onderdeel niet gevonden")}</h2>
+              <Link to={`/workspaces/${id}/overview`}>
+                {say("Open Overview", "Overzicht openen")}
+              </Link>
             </>
           )}
           <footer className="dossier-footer">
-            <Link className="text-button" to="/">
-              Add another property
+            <Link className="text-button" to="/#address">
+              {say("Add another property", "Ander pand toevoegen")}
             </Link>
-            <span>Source-backed information. A clearer next step.</span>
-            <span>Private dossier · Viesett</span>
+            <span>
+              {say(
+                "Source-backed information. A clearer next step.",
+                "Informatie met bronnen. Een duidelijke volgende stap.",
+              )}
+            </span>
+            <span>
+              {say("Private dossier · Viesett", "Privédossier · Viesett")}
+            </span>
             <DeleteDossier
               id={id}
-              address={data.property.address ?? "Unresolved property"}
+              address={
+                data.property.address ??
+                say("Unresolved property", "Onbevestigd pand")
+              }
             />
           </footer>
         </main>

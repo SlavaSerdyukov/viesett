@@ -1,3 +1,4 @@
+import { say as ui } from "./language";
 import { useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "react-router-dom";
@@ -44,22 +45,29 @@ export function DeleteDossier({
     <>
       <button
         className="text-button danger"
-        aria-label={`Delete dossier for ${address}`}
+        aria-label={
+          ui("Delete dossier for ", "Dossier verwijderen voor ") + address
+        }
         onClick={() => {
           setError(null);
           setConfirming(true);
         }}
       >
-        Delete dossier
+        {ui("Delete dossier", "Dossier verwijderen")}
       </button>
       {confirming && (
-        <Modal title="Delete this dossier?" close={close}>
+        <Modal
+          title={ui("Delete this dossier?", "Dit dossier verwijderen?")}
+          close={close}
+        >
           <p>
             <strong>{address}</strong>
           </p>
           <p>
-            This removes the whole dossier, its uploaded PDFs, findings,
-            evidence and history. This cannot be undone.
+            {ui(
+              "This removes the whole dossier, its uploaded PDFs, findings, evidence and history. This cannot be undone.",
+              "Je verwijdert het hele dossier met de geüploade pdf’s, bevindingen, bewijsstukken en geschiedenis. Dit kan niet ongedaan worden gemaakt.",
+            )}
           </p>
           <ErrorMessage error={error} />
           <button
@@ -67,10 +75,15 @@ export function DeleteDossier({
             disabled={busy}
             onClick={() => void remove()}
           >
-            {busy ? "Deleting dossier…" : "Delete dossier permanently"}
+            {busy
+              ? ui("Deleting dossier…", "Dossier verwijderen…")
+              : ui(
+                  "Delete dossier permanently",
+                  "Dossier definitief verwijderen",
+                )}
           </button>
           <button className="button secondary" disabled={busy} onClick={close}>
-            Keep dossier
+            {ui("Keep dossier", "Dossier behouden")}
           </button>
         </Modal>
       )}
